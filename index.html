@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1d2929" />
+  <title>Kho Sơn - Quản lý & Báo cáo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-layer"></div>
+  <div class="app-shell">
+    <aside class="sidebar glass">
+      <div class="brand">
+        <img class="brand-mark" src="daidung-logo.png" alt="Logo Đại Dũng" />
+        <span>
+          <span class="brand-name">KHO VẬT TƯ</span>
+          <span class="brand-caption">Bàn điều hành / 01</span>
+        </span>
+      </div>
+      <p class="nav-label">Không gian làm việc</p>
+      <nav class="nav-group" aria-label="Các trang báo cáo">
+        <a class="side-btn active" data-page="overview" href="#overview"><span class="side-icon">01</span>Tổng quan <span class="nav-arrow">↗</span></a>
+        <a class="side-btn" data-page="stock" href="#stock"><span class="side-icon">02</span>Tồn kho <span class="nav-arrow">↗</span></a>
+        <a class="side-btn" data-page="movements" href="#movements"><span class="side-icon">03</span>Nhập – xuất <span class="nav-arrow">↗</span></a>
+        <a class="side-btn" data-page="projects" href="#projects"><span class="side-icon">04</span>Dự án <span class="nav-arrow">↗</span></a>
+        <a class="side-btn" data-page="compare" href="#compare"><span class="side-icon">05</span>So sánh kỳ <span class="nav-arrow">↗</span></a>
+        <a class="side-btn" data-page="details" href="#details"><span class="side-icon">06</span>Dữ liệu chi tiết <span class="nav-arrow">↗</span></a>
+      </nav>
+      <p class="nav-label">Lọc nhóm nhanh</p>
+      <nav class="nav-group">
+        <button class="side-btn side-btn-accent" id="quickSon"><span class="group-dot son"></span>Sơn</button>
+        <button class="side-btn side-btn-accent" id="quickVlh"><span class="group-dot vlh"></span>VLH</button>
+        <button class="side-btn side-btn-accent" id="quickKhi"><span class="group-dot khi"></span>Khí</button>
+      </nav>
+      <div class="sidebar-note"><span>THEO DÕI</span><strong>Ba nhóm.<br>Một góc nhìn.</strong><p>Sơn, vật liệu hàn và khí công nghiệp trong cùng một không gian.</p></div>
+      <button class="side-btn reset-btn" id="resetFilterBtn"><span class="side-icon">↺</span>Xóa bộ lọc</button>
+    </aside>
+
+    <div class="content-area">
+      <header class="topbar glass">
+        <div>
+          <p class="eyebrow">KHO VẬT TƯ <span>/</span> <span id="pageEyebrow">TỔNG QUAN</span></p>
+          <h1><span id="pageTitle">Bàn điều hành kho</span><span class="heading-dot">.</span></h1>
+          <p class="subtitle" id="pageSubtitle">Một góc nhìn rõ ràng cho từng nhóm vật tư.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="data-status">Nguồn: Google Sheets</span>
+          <button id="refreshBtn" class="btn-primary"><span>↻</span>Làm mới</button>
+        </div>
+      </header>
+
+      <main class="layout">
+        <section class="page-view" id="page-overview" data-view="overview">
+        <div class="section-heading">
+          <div class="heading-identity">
+            <span class="iso-cubes" aria-hidden="true"><i></i><i></i><i></i></span>
+            <div><p class="section-overline">01 / TOÀN CẢNH</p><h2>Nhịp vận hành</h2></div>
+          </div>
+          <p>Chỉ số theo bộ lọc hiện tại</p>
+        </div>
+        <section class="kpi-grid" id="kpiGrid">
+          <article class="kpi-card glass" style="--kpi-color: #087f74"><div class="kpi-topline"><p>Bản ghi nhập</p><span class="kpi-icon">IN</span></div><h3 id="kpiInbound">-</h3><span class="kpi-note">Tổng giao dịch nhập</span></article>
+          <article class="kpi-card glass" style="--kpi-color: #3978c5"><div class="kpi-topline"><p>Tồn kho (UU)</p><span class="kpi-icon">ST</span></div><h3 id="kpiStock">-</h3><span class="kpi-note">Tổng số lượng</span></article>
+          <article class="kpi-card glass" style="--kpi-color: #7c65c1"><div class="kpi-topline"><p>Giao dịch</p><span class="kpi-icon">MV</span></div><h3 id="kpiMove">-</h3><span class="kpi-note">Dòng giao dịch</span></article>
+          <article class="kpi-card glass" style="--kpi-color: #d98231"><div class="kpi-topline"><p>Vật tư</p><span class="kpi-icon">VT</span></div><h3 id="kpiMaterial">-</h3><span class="kpi-note">Mã vật tư duy nhất</span></article>
+          <article class="kpi-card glass" style="--kpi-color: #b45d91"><div class="kpi-topline"><p>Dự án</p><span class="kpi-icon">DA</span></div><h3 id="kpiProject">-</h3><span class="kpi-note">Dự án đang phát sinh</span></article>
+          <article class="kpi-card glass" style="--kpi-color: #c64b4b"><div class="kpi-topline"><p>Dữ liệu lỗi</p><span class="kpi-icon">!</span></div><h3 id="kpiError">-</h3><span class="kpi-note">Toàn bộ nguồn</span></article>
+        </section>
+        <p class="data-caveat">Lưu ý: tổng số lượng và biểu đồ có thể cộng các đơn vị tính khác nhau; tồn kho là ảnh chụp hiện tại, không lọc theo ngày.</p>
+        <div class="overview-links">
+          <a href="#stock"><span>01 / TỒN KHO</span><strong>Ba nhóm vật tư</strong><small>Kiểm tra tồn theo từng đơn vị và mở chi tiết mã vật tư →</small></a>
+          <a href="#movements"><span>02 / DÒNG CHẢY</span><strong>Nhập &amp; xuất</strong><small>Theo dõi xu hướng theo tháng chứng từ →</small></a>
+          <a href="#compare"><span>03 / ĐỐI CHIẾU</span><strong>So sánh kỳ</strong><small>Đặt hai khoảng thời gian cạnh nhau →</small></a>
+        </div>
+        <section class="glass table-wrap report-table-wrap">
+          <div class="table-header"><div><h2>Tóm tắt tồn kho</h2><p class="table-subtitle">Tám nhóm vật tư · tách riêng từng đơn vị · tồn hiện tại</p></div><span id="overviewStockCount"></span></div>
+          <div class="table-scroll"><table class="report-table"><thead><tr><th>Nhóm quản lý</th><th>Nhóm vật tư</th><th>Tồn kho</th><th>Đơn vị</th></tr></thead><tbody id="overviewStockBody"></tbody></table></div>
+          <div class="table-pagination" data-pagination="overviewStock"><button type="button" data-direction="-1">← Trước</button><span></span><button type="button" data-direction="1">Sau →</button></div>
+        </section>
+        </section>
+
+        <section class="glass filters" id="filterSection">
+          <div class="filter-title">
+            <h2>Bộ lọc dữ liệu</h2>
+            <span>Bộ lọc dùng chung · trang So sánh dùng kỳ riêng, không dùng bộ lọc ngày</span>
+          </div>
+          <div class="filter-grid">
+            <label>Từ ngày
+              <input type="date" id="fromDate" />
+            </label>
+            <label>Đến ngày
+              <input type="date" id="toDate" />
+            </label>
+            <label>Nhóm quản lý
+              <select id="businessGroupFilter">
+                <option value="">Tất cả</option>
+                <option value="Sơn">Sơn</option>
+                <option value="VLH">VLH</option>
+                <option value="Khí">Khí</option>
+              </select>
+            </label>
+            <label>Nhóm vật tư
+              <select id="groupFilter">
+                <option value="">Tất cả</option>
+              </select>
+            </label>
+            <label>Tìm vật tư / diễn giải
+              <input type="text" id="searchFilter" placeholder="Nhập mã hoặc tên..." />
+            </label>
+          </div>
+        </section>
+
+        <section class="page-view" id="page-stock" data-view="stock" hidden>
+        <div class="section-heading"><div><p class="section-overline">02 / TỒN KHO</p><h2>Vật tư hiện có</h2></div><p>Ảnh chụp tồn hiện tại</p></div>
+        <section class="chart-grid">
+          <article class="chart-card glass stock-card">
+            <div class="chart-title"><div><h3>Tồn kho theo nhóm quản lý</h3><p class="chart-kicker">Tách riêng Sơn, VLH và Khí · số lượng theo từng đơn vị · bấm thanh để xem chi tiết</p></div></div>
+            <div class="stock-chart-grid">
+              <section class="stock-chart-panel"><h4><span class="group-dot son"></span>Sơn</h4><div id="chartStockSon" class="chart stock-chart"></div></section>
+              <section class="stock-chart-panel"><h4><span class="group-dot vlh"></span>VLH</h4><div id="chartStockVlh" class="chart stock-chart"></div></section>
+              <section class="stock-chart-panel"><h4><span class="group-dot khi"></span>Khí</h4><div id="chartStockKhi" class="chart stock-chart"></div></section>
+            </div>
+            <label class="stock-selector">Xem chi tiết nhóm
+              <select id="stockGroupSelect" aria-label="Xem chi tiết tồn kho theo nhóm vật tư">
+                <option value="">Chọn nhóm vật tư</option>
+              </select>
+            </label>
+            <div id="stockDetails" class="stock-details" hidden>
+              <div class="stock-details-header">
+                <div><h4 id="stockDetailsTitle"></h4><p>Gộp theo mã và đơn vị · tấn hiển thị bằng kg</p></div>
+                <button type="button" id="closeStockDetails">Đóng</button>
+              </div>
+              <div class="stock-details-scroll">
+                <table class="stock-details-table">
+                  <thead><tr><th>Mã vật tư</th><th>Tên vật tư</th><th>Tồn kho</th><th>Đơn vị</th></tr></thead>
+                  <tbody id="stockDetailsBody"></tbody>
+                </table>
+              </div>
+              <p id="stockDetailsEmpty" class="stock-details-empty" hidden>Không có dữ liệu tồn kho cho bộ lọc hiện tại.</p>
+            </div>
+          </article>
+          <article class="chart-card glass">
+            <div class="chart-title"><div><h3>Cơ cấu tồn kho</h3><p class="chart-kicker">Tỷ trọng Sơn, VLH và Khí · có cộng các đơn vị khác nhau, chỉ để tham khảo</p></div></div>
+            <div id="chartStockGroupPie" class="chart"></div>
+          </article>
+        </section>
+        <section class="glass table-wrap report-table-wrap">
+          <div class="table-header"><div><h2>Danh sách tồn kho</h2><p class="table-subtitle">Gộp theo nhóm, mã và đơn vị · tấn hiển thị bằng kg · không lọc theo ngày</p></div><span id="stockReportCount"></span></div>
+          <div class="table-scroll"><table class="report-table"><thead><tr><th>Nhóm quản lý</th><th>Nhóm vật tư</th><th>Mã vật tư</th><th>Tên vật tư</th><th>Tồn kho</th><th>Đơn vị</th></tr></thead><tbody id="stockReportBody"></tbody></table></div>
+          <div class="table-pagination" data-pagination="stockReport"><button type="button" data-direction="-1">← Trước</button><span></span><button type="button" data-direction="1">Sau →</button></div>
+        </section>
+        </section>
+
+        <section class="page-view" id="page-movements" data-view="movements" hidden>
+        <div class="section-heading"><div><p class="section-overline">03 / DÒNG CHẢY</p><h2>Nhập – xuất theo tháng</h2></div><p>Không tính chuyển tồn, chuyển batch</p></div>
+        <section class="chart-grid">
+          <article class="chart-card glass trend-card">
+            <div class="chart-title chart-title-trend">
+              <div><h3>Xu hướng nhập – xuất kho</h3><p class="chart-kicker">Theo tháng chứng từ · không tính chuyển tồn, chuyển batch</p></div>
+              <div class="trend-controls">
+                <label>Loại vật tư
+                  <select id="trendMaterial" aria-label="Loại vật tư biểu đồ nhập xuất theo tháng">
+                    <option value="">Không có dữ liệu</option>
+                  </select>
+                </label>
+                <label>Đơn vị
+                  <select id="trendUnit" aria-label="Đơn vị biểu đồ nhập xuất theo tháng">
+                    <option value="">Không có dữ liệu</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div id="chartInboundTrend" class="chart"></div>
+            <p class="chart-kicker" id="trendUnitNote">Chọn loại vật tư và đơn vị để xem riêng; VLH từ kg được quy đổi sang tấn.</p>
+          </article>
+        </section>
+        <section class="glass table-wrap report-table-wrap">
+          <div class="table-header"><div><h2>Chi tiết nhập – xuất theo tháng</h2><p class="table-subtitle">Theo loại vật tư và đơn vị đang chọn ở biểu đồ · không tính chuyển tồn, chuyển batch</p></div><span id="movementReportCount"></span></div>
+          <div class="table-scroll"><table class="report-table"><thead><tr><th>Tháng</th><th>Mã vật tư</th><th>Tên vật tư</th><th>Nhập</th><th>Xuất</th><th>Đơn vị</th></tr></thead><tbody id="movementReportBody"></tbody></table></div>
+          <div class="table-pagination" data-pagination="movementReport"><button type="button" data-direction="-1">← Trước</button><span></span><button type="button" data-direction="1">Sau →</button></div>
+        </section>
+        </section>
+
+        <section class="page-view" id="page-projects" data-view="projects" hidden>
+        <div class="section-heading"><div><p class="section-overline">04 / DỰ ÁN</p><h2>Vật tư theo dự án</h2></div><p>Ước tính từ lượng xuất kho</p></div>
+        <section class="chart-grid">
+          <article class="chart-card glass consumption-card">
+            <div class="chart-title chart-title-trend">
+              <div><h3>Vật tư tiêu thụ theo dự án</h3><p class="chart-kicker">Ước tính theo lượng xuất kho · không tính chuyển tồn, chuyển batch</p></div>
+              <div class="trend-controls consumption-controls">
+                <label>Dự án
+                  <select id="consumptionProject" aria-label="Dự án tiêu thụ vật tư"></select>
+                </label>
+                <label>Vật tư
+                  <select id="consumptionMaterial" aria-label="Vật tư tiêu thụ"></select>
+                </label>
+                <label>Đơn vị
+                  <select id="consumptionUnit" aria-label="Đơn vị tiêu thụ vật tư"></select>
+                </label>
+              </div>
+            </div>
+            <div id="chartConsumption" class="chart consumption-chart"></div>
+            <p class="chart-kicker" id="consumptionNote"></p>
+          </article>
+        </section>
+        <section class="glass table-wrap report-table-wrap">
+          <div class="table-header"><div><h2>Chi tiết xuất theo dự án</h2><p class="table-subtitle">Ước tính từ lượng xuất · theo lựa chọn của biểu đồ · không trừ trả lại</p></div><span id="projectReportCount"></span></div>
+          <label class="table-search">Tìm trong bảng
+            <input id="projectReportSearch" type="search" placeholder="Tên dự án, mã hoặc tên vật tư..." />
+          </label>
+          <div class="table-scroll"><table class="report-table"><thead><tr><th>Dự án</th><th>Mã vật tư</th><th>Tên vật tư</th><th>Lượng xuất</th><th>Đơn vị</th></tr></thead><tbody id="projectReportBody"></tbody></table></div>
+          <div class="table-pagination" data-pagination="projectReport"><button type="button" data-direction="-1">← Trước</button><span></span><button type="button" data-direction="1">Sau →</button></div>
+        </section>
+        </section>
+
+        <section class="page-view" id="page-details" data-view="details" hidden>
+        <section class="glass table-wrap" id="tableSection">
+          <div class="table-header">
+            <h2>Chi tiết dữ liệu</h2>
+            <span id="tableCount">0 dòng</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Loại</th>
+                  <th>Ngày</th>
+                  <th>Nhóm QL</th>
+                  <th>Nhóm vật tư</th>
+                  <th>Mã VT</th>
+                  <th>Tên vật tư</th>
+                  <th>Lô</th>
+                  <th>Dự án</th>
+                  <th>Số lượng</th>
+                  <th>Đơn vị</th>
+                  <th>Movement</th>
+                </tr>
+              </thead>
+              <tbody id="dataTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+        </section>
+
+        <section class="page-view" id="page-compare" data-view="compare" hidden>
+          <div class="section-heading"><div><p class="section-overline">05 / ĐỐI CHIẾU</p><h2>So sánh hai kỳ</h2></div><p>Cùng vật tư · cùng đơn vị</p></div>
+          <section class="glass comparison-controls">
+            <div class="comparison-top">
+              <label>Kiểu so sánh
+                <select id="compareMode">
+                  <option value="day">Ngày với ngày</option>
+                  <option value="month" selected>Tháng với tháng</option>
+                  <option value="twoMonths">Hai tháng bất kỳ với hai tháng bất kỳ</option>
+                  <option value="quarter">Quý với quý</option>
+                </select>
+              </label>
+              <label>Loại vật tư <select id="compareGroup"></select></label>
+              <label>Mã vật tư <select id="compareMaterial"></select></label>
+              <label>Đơn vị <select id="compareUnit"></select></label>
+            </div>
+            <div class="period-grid">
+              <fieldset class="period-card"><legend>Kỳ A</legend>
+                <label data-compare-mode="day">Ngày <input type="date" id="compareDayA" /></label>
+                <label data-compare-mode="month twoMonths">Tháng thứ nhất <input type="month" id="compareMonthA1" /></label>
+                <label data-compare-mode="twoMonths">Tháng thứ hai <input type="month" id="compareMonthA2" /></label>
+                <label data-compare-mode="quarter">Năm <input type="number" id="compareYearA" min="1900" max="9999" step="1" /></label>
+                <label data-compare-mode="quarter">Quý <select id="compareQuarterA"><option value="1">Quý 1</option><option value="2">Quý 2</option><option value="3">Quý 3</option><option value="4">Quý 4</option></select></label>
+              </fieldset>
+              <fieldset class="period-card period-b"><legend>Kỳ B</legend>
+                <label data-compare-mode="day">Ngày <input type="date" id="compareDayB" /></label>
+                <label data-compare-mode="month twoMonths">Tháng thứ nhất <input type="month" id="compareMonthB1" /></label>
+                <label data-compare-mode="twoMonths">Tháng thứ hai <input type="month" id="compareMonthB2" /></label>
+                <label data-compare-mode="quarter">Năm <input type="number" id="compareYearB" min="1900" max="9999" step="1" /></label>
+                <label data-compare-mode="quarter">Quý <select id="compareQuarterB"><option value="1">Quý 1</option><option value="2">Quý 2</option><option value="3">Quý 3</option><option value="4">Quý 4</option></select></label>
+              </fieldset>
+            </div>
+            <p class="comparison-note">Kỳ so sánh thay thế bộ lọc ngày chung; các bộ lọc nhóm và tìm kiếm vẫn áp dụng. Số âm là xuất, số dương là nhập; không tính chuyển tồn hoặc chuyển batch.</p>
+            <p id="compareError" class="comparison-error" role="alert" hidden></p>
+          </section>
+          <div id="comparisonResults">
+            <div class="comparison-summary" id="comparisonSummary"></div>
+            <section class="comparison-charts">
+              <article class="chart-card glass"><div class="chart-title"><div><h3>Nhập – xuất theo kỳ</h3><p class="chart-kicker">Tổng số lượng cho vật tư và đơn vị đang chọn</p></div></div><div id="chartCompareFlow" class="chart"></div></article>
+              <article class="chart-card glass"><div class="chart-title"><div><h3>Xuất theo dự án</h3><p class="chart-kicker">Ước tính tiêu thụ · không trừ trả lại · không tính dòng thiếu dự án</p></div></div><div id="chartCompareProjects" class="chart comparison-project-chart"></div></article>
+            </section>
+            <section class="glass table-wrap report-table-wrap">
+              <div class="table-header"><div><h2>Bảng đối chiếu hai kỳ</h2><p class="table-subtitle">Chênh lệch = B − A · % so với A · “—” khi A bằng 0</p></div><span id="compareReportCount"></span></div>
+              <div class="table-scroll"><table class="report-table"><thead><tr><th>Chỉ tiêu / dự án</th><th>Kỳ A</th><th>Kỳ B</th><th>Chênh lệch</th><th>Thay đổi</th><th>Đơn vị</th></tr></thead><tbody id="compareReportBody"></tbody></table></div>
+              <div class="table-pagination" data-pagination="compareReport"><button type="button" data-direction="-1">← Trước</button><span></span><button type="button" data-direction="1">Sau →</button></div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="loading" class="loading-overlay">
+    <div class="spinner"></div>
+    <p>Đang tải và chuẩn hóa dữ liệu...</p>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
