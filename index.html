@@ -29,6 +29,8 @@
         <a class="side-btn" data-page="projects" href="#projects"><span class="side-icon">04</span>Dự án <span class="nav-arrow">↗</span></a>
         <a class="side-btn" data-page="compare" href="#compare"><span class="side-icon">05</span>So sánh kỳ <span class="nav-arrow">↗</span></a>
         <a class="side-btn" data-page="details" href="#details"><span class="side-icon">06</span>Dữ liệu chi tiết <span class="nav-arrow">↗</span></a>
+        <a class="side-btn" data-page="daily" href="#daily"><span class="side-icon">07</span>Báo cáo ngày <span class="nav-arrow">↗</span></a>
+        <a class="side-btn side-btn-3d" data-page="warehouse3d" href="#warehouse3d"><span class="side-icon">3D</span>Kho 3D AAA <span class="nav-arrow">✦</span></a>
       </nav>
       <p class="nav-label">Lọc nhóm nhanh</p>
       <nav class="nav-group">
@@ -63,11 +65,11 @@
           <p>Chỉ số theo bộ lọc hiện tại</p>
         </div>
         <section class="kpi-grid" id="kpiGrid">
-          <article class="kpi-card glass" style="--kpi-color: #087f74"><div class="kpi-topline"><p>Bản ghi nhập</p><span class="kpi-icon">IN</span></div><h3 id="kpiInbound">-</h3><span class="kpi-note">Tổng giao dịch nhập</span></article>
+          <article class="kpi-card glass" style="--kpi-color: #087f74"><div class="kpi-topline"><p>Lượt nhập – xuất</p><span class="kpi-icon">IO</span></div><h3 id="kpiInbound">-</h3><span class="kpi-note">Số dòng phát sinh</span><div class="kpi-move-split kpi-mat-split" id="kpiInboundSplit"></div></article>
           <article class="kpi-card glass" style="--kpi-color: #3978c5"><div class="kpi-topline"><p>Tồn kho (UU)</p><span class="kpi-icon">ST</span></div><h3 id="kpiStock">-</h3><span class="kpi-note">Tổng số lượng</span></article>
-          <article class="kpi-card glass" style="--kpi-color: #7c65c1"><div class="kpi-topline"><p>Giao dịch</p><span class="kpi-icon">MV</span></div><h3 id="kpiMove">-</h3><span class="kpi-note">Dòng giao dịch</span></article>
-          <article class="kpi-card glass" style="--kpi-color: #d98231"><div class="kpi-topline"><p>Vật tư</p><span class="kpi-icon">VT</span></div><h3 id="kpiMaterial">-</h3><span class="kpi-note">Mã vật tư duy nhất</span></article>
-          <article class="kpi-card glass" style="--kpi-color: #b45d91"><div class="kpi-topline"><p>Dự án</p><span class="kpi-icon">DA</span></div><h3 id="kpiProject">-</h3><span class="kpi-note">Dự án đang phát sinh</span></article>
+          <article class="kpi-card glass" style="--kpi-color: #7c65c1"><div class="kpi-topline"><p>Giao dịch</p><span class="kpi-icon">MV</span></div><h3 id="kpiMove">-</h3><span class="kpi-note">Dòng giao dịch</span><div class="kpi-move-split" id="kpiMoveSplit"></div></article>
+          <article class="kpi-card glass" style="--kpi-color: #d98231"><div class="kpi-topline"><p>Vật tư</p><span class="kpi-icon">VT</span></div><h3 id="kpiMaterial">-</h3><span class="kpi-note">Mã vật tư duy nhất</span><div class="kpi-move-split kpi-mat-split" id="kpiMaterialSplit"></div></article>
+          <article class="kpi-card glass" style="--kpi-color: #b45d91"><div class="kpi-topline"><p>Dự án</p><span class="kpi-icon">DA</span></div><h3 id="kpiProject">-</h3><span class="kpi-note">Tổng dự án phát sinh</span><div class="kpi-move-split" id="kpiProjectSplit"></div></article>
           <article class="kpi-card glass" style="--kpi-color: #c64b4b"><div class="kpi-topline"><p>Dữ liệu lỗi</p><span class="kpi-icon">!</span></div><h3 id="kpiError">-</h3><span class="kpi-note">Toàn bộ nguồn</span></article>
         </section>
         <p class="data-caveat">Lưu ý: tổng số lượng và biểu đồ có thể cộng các đơn vị tính khác nhau; tồn kho là ảnh chụp hiện tại, không lọc theo ngày.</p>
@@ -75,6 +77,7 @@
           <a href="#stock"><span>01 / TỒN KHO</span><strong>Ba nhóm vật tư</strong><small>Kiểm tra tồn theo từng đơn vị và mở chi tiết mã vật tư →</small></a>
           <a href="#movements"><span>02 / DÒNG CHẢY</span><strong>Nhập &amp; xuất</strong><small>Theo dõi xu hướng theo tháng chứng từ →</small></a>
           <a href="#compare"><span>03 / ĐỐI CHIẾU</span><strong>So sánh kỳ</strong><small>Đặt hai khoảng thời gian cạnh nhau →</small></a>
+          <a href="#warehouse3d" class="overview-link-3d"><span>04 / DIGITAL TWIN</span><strong>Kho 3D AAA</strong><small>Khám phá 3 phân khu Sơn, VLH, Khí và luồng dự án trong không gian 3D →</small></a>
         </div>
         <section class="glass table-wrap report-table-wrap">
           <div class="table-header"><div><h2>Tóm tắt tồn kho</h2><p class="table-subtitle">Tám nhóm vật tư · tách riêng từng đơn vị · tồn hiện tại</p></div><span id="overviewStockCount"></span></div>
@@ -205,15 +208,35 @@
             </div>
             <div id="chartConsumption" class="chart consumption-chart"></div>
             <p class="chart-kicker" id="consumptionNote"></p>
+            <div class="stock-details" id="projectDetails" hidden>
+              <div class="stock-details-header">
+                <div>
+                  <h4 id="projectDetailsTitle"></h4>
+                  <p id="projectDetailsSummary"></p>
+                </div>
+                <button type="button" id="closeProjectDetails">Đóng chi tiết</button>
+              </div>
+              <div class="stock-details-scroll">
+                <table class="stock-details-table">
+                  <thead><tr><th>Nhóm</th><th>Mã vật tư</th><th>Tên vật tư</th><th>Lượng xuất</th><th>Đơn vị</th><th>Quy đổi Sơn / Keo</th></tr></thead>
+                  <tbody id="projectDetailsBody"></tbody>
+                </table>
+              </div>
+            </div>
           </article>
         </section>
         <section class="glass table-wrap report-table-wrap">
-          <div class="table-header"><div><h2>Chi tiết xuất theo dự án</h2><p class="table-subtitle">Ước tính từ lượng xuất · theo lựa chọn của biểu đồ · không trừ trả lại</p></div><span id="projectReportCount"></span></div>
+          <div class="table-header"><div><h2>Chi tiết xuất theo dự án</h2><p class="table-subtitle">Ước tính từ lượng xuất · dự án đã kết thúc được tô đỏ</p></div><span id="projectReportCount"></span></div>
           <label class="table-search">Tìm trong bảng
             <input id="projectReportSearch" type="search" placeholder="Tên dự án, mã hoặc tên vật tư..." />
           </label>
-          <div class="table-scroll"><table class="report-table"><thead><tr><th>Dự án</th><th>Mã vật tư</th><th>Tên vật tư</th><th>Lượng xuất</th><th>Đơn vị</th></tr></thead><tbody id="projectReportBody"></tbody></table></div>
+          <div class="table-scroll"><table class="report-table"><thead><tr><th>Dự án</th><th>Trạng thái</th><th>Mã vật tư</th><th>Tên vật tư</th><th>Lượng xuất</th><th>Đơn vị</th></tr></thead><tbody id="projectReportBody"></tbody></table></div>
           <div class="table-pagination" data-pagination="projectReport"><button type="button" data-direction="-1">← Trước</button><span></span><button type="button" data-direction="1">Sau →</button></div>
+        </section>
+        <section class="glass table-wrap report-table-wrap">
+          <div class="table-header"><div><h2>Vật tư tồn kho theo dự án</h2><p class="table-subtitle">Các vật tư còn tồn gắn với dự án · dự án đã kết thúc còn tồn được tô đỏ nổi bật</p></div><span id="projectStockReportCount"></span></div>
+          <div class="table-scroll"><table class="report-table"><thead><tr><th>Dự án</th><th>Trạng thái</th><th>Mã vật tư</th><th>Tên vật tư</th><th>Tồn kho</th><th>Đơn vị</th><th>Quy đổi Sơn / Keo</th></tr></thead><tbody id="projectStockReportBody"></tbody></table></div>
+          <div class="table-pagination" data-pagination="projectStockReport"><button type="button" data-direction="-1">← Trước</button><span></span><button type="button" data-direction="1">Sau →</button></div>
         </section>
         </section>
 
@@ -235,6 +258,7 @@
                   <th>Tên vật tư</th>
                   <th>Lô</th>
                   <th>Dự án</th>
+                  <th>Đơn vị nhận</th>
                   <th>Số lượng</th>
                   <th>Đơn vị</th>
                   <th>Movement</th>
@@ -294,6 +318,143 @@
             </section>
           </div>
         </section>
+
+        <section class="page-view" id="page-daily" data-view="daily" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="section-overline">07 / BÁO CÁO NGÀY</p>
+              <h2 id="dailyReportHeading">Báo cáo tồn kho &amp; nhập – xuất trong ngày</h2>
+            </div>
+            <p id="dailyReportSubtitle">Tổng hợp tồn kho hiện tại và phát sinh nhập – xuất theo ngày chọn</p>
+          </div>
+
+          <section class="glass daily-toolbar">
+            <div class="daily-controls">
+              <label>Ngày báo cáo
+                <input type="date" id="dailyReportDate" />
+              </label>
+              <label>Nhóm vật tư
+                <select id="dailyGroupFilter">
+                  <option value="">Tất cả (Sơn · VLH · Khí)</option>
+                  <option value="Sơn">Sơn</option>
+                  <option value="VLH">VLH</option>
+                  <option value="Khí">Khí</option>
+                </select>
+              </label>
+            </div>
+            <div class="daily-actions">
+              <button type="button" id="btnDailyToday" class="daily-btn">Hôm nay</button>
+              <button type="button" id="btnDailyLatest" class="daily-btn">Ngày mới nhất có dữ liệu</button>
+              <button type="button" id="btnDailyPrint" class="daily-btn daily-btn-dark">🖨 In / Xuất PDF</button>
+            </div>
+          </section>
+
+          <section class="kpi-grid daily-kpi-grid">
+            <article class="kpi-card glass" style="--kpi-color: #087f74">
+              <div class="kpi-topline"><p>Nhập trong ngày</p><span class="kpi-icon">IN</span></div>
+              <h3 id="dailyInCount">0</h3>
+              <span class="kpi-note" id="dailyInNote">0 dòng nhập</span>
+              <div class="kpi-move-split" id="dailyInUnits"></div>
+            </article>
+            <article class="kpi-card glass" style="--kpi-color: #d65545">
+              <div class="kpi-topline"><p>Xuất trong ngày</p><span class="kpi-icon">OUT</span></div>
+              <h3 id="dailyOutCount">0</h3>
+              <span class="kpi-note" id="dailyOutNote">0 dòng xuất</span>
+              <div class="kpi-move-split" id="dailyOutUnits"></div>
+            </article>
+            <article class="kpi-card glass" style="--kpi-color: #3978c5">
+              <div class="kpi-topline"><p>Tồn kho hiện tại</p><span class="kpi-icon">ST</span></div>
+              <h3 id="dailyStockSummary">-</h3>
+              <span class="kpi-note" id="dailyStockNote">Ảnh chụp tồn hiện tại</span>
+            </article>
+            <article class="kpi-card glass" style="--kpi-color: #b45d91">
+              <div class="kpi-topline"><p>Dự án phát sinh</p><span class="kpi-icon">DA</span></div>
+              <h3 id="dailyProjectCount">0</h3>
+              <span class="kpi-note" id="dailyProjectNote">Dự án xuất trong ngày</span>
+            </article>
+          </section>
+
+          <section class="glass table-wrap report-table-wrap daily-hero-table">
+            <div class="table-header">
+              <div>
+                <h2>Tổng hợp Nhập – Xuất trong ngày</h2>
+                <p class="table-subtitle">Gộp tổng theo Loại &amp; Mã vật tư · bấm vào từng dòng để xem chi tiết các lượt phát sinh</p>
+              </div>
+              <span id="dailyMovementReportCount"></span>
+            </div>
+            <div class="table-scroll">
+              <table class="report-table">
+                <thead>
+                  <tr><th>Loại</th><th>Nhóm QL</th><th>Mã vật tư</th><th>Tên vật tư</th><th>Dự án</th><th>Đơn vị nhận</th><th>Số lượng</th><th>Đơn vị</th><th>Tồn kho hiện tại</th><th>Quy đổi Sơn / Keo</th></tr>
+                </thead>
+                <tbody id="dailyMovementReportBody"></tbody>
+              </table>
+            </div>
+            <div class="table-pagination" data-pagination="dailyMovementReport"><button type="button" data-direction="-1">← Trước</button><span></span><button type="button" data-direction="1">Sau →</button></div>
+          </section>
+
+          <section class="glass table-wrap report-table-wrap">
+            <div class="table-header">
+              <div>
+                <h2>Tóm tắt Tồn kho hiện tại</h2>
+                <p class="table-subtitle">Gộp theo 8 nhóm vật tư và tách riêng từng đơn vị tính</p>
+              </div>
+              <span id="dailyStockReportCount"></span>
+            </div>
+            <div class="table-scroll">
+              <table class="report-table">
+                <thead>
+                  <tr><th>Nhóm quản lý</th><th>Nhóm vật tư</th><th>Số mã tồn</th><th>Tổng tồn kho</th><th>Đơn vị</th></tr>
+                </thead>
+                <tbody id="dailyStockReportBody"></tbody>
+              </table>
+            </div>
+            <div class="table-pagination" data-pagination="dailyStockReport"><button type="button" data-direction="-1">← Trước</button><span></span><button type="button" data-direction="1">Sau →</button></div>
+          </section>
+        </section>
+
+        <section class="page-view" id="page-warehouse3d" data-view="warehouse3d" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="section-overline">07 / DIGITAL TWIN 3D</p>
+              <h2>Không gian kho 3D trực tiếp</h2>
+            </div>
+            <p>Kéo chuột trái để xoay · Cuộn để thu phóng · Chuột phải để di chuyển · Bấm vào kệ để xem tồn kho</p>
+          </div>
+
+          <div id="warehouse3dStage" class="warehouse-3d-stage">
+            <div id="warehouse3dCanvasWrap" class="warehouse-3d-canvas"></div>
+
+            <div class="hud3d-topbar">
+              <div class="hud3d-presets" role="toolbar" aria-label="Góc máy 3D">
+                <button type="button" class="hud3d-btn is-active" data-cam-preset="overview">Toàn cảnh</button>
+                <button type="button" class="hud3d-btn" data-cam-preset="son"><i class="group-dot son"></i>Khu Sơn</button>
+                <button type="button" class="hud3d-btn" data-cam-preset="vlh"><i class="group-dot vlh"></i>Khu VLH</button>
+                <button type="button" class="hud3d-btn" data-cam-preset="khi"><i class="group-dot khi"></i>Khu Khí</button>
+                <button type="button" class="hud3d-btn" data-cam-preset="projects">Luồng Dự án</button>
+              </div>
+              <div class="hud3d-actions">
+                <button type="button" id="btn3dAutoTour" class="hud3d-btn is-active">↻ Tự động quay</button>
+                <button type="button" id="btn3dXray" class="hud3d-btn">◈ X-Ray Heatmap</button>
+                <button type="button" id="btn3dFullscreen" class="hud3d-btn">⛶ Toàn màn hình</button>
+              </div>
+            </div>
+
+            <div id="hud3dTelemetry" class="hud3d-telemetry"></div>
+            <div id="hud3dTooltip" class="hud3d-tooltip" hidden></div>
+
+            <aside id="hud3dInspector" class="hud3d-inspector" hidden>
+              <div class="hud3d-inspector-head">
+                <div>
+                  <span id="hud3dInspectorZone" class="hud3d-inspector-zone"></span>
+                  <h3 id="hud3dInspectorTitle"></h3>
+                </div>
+                <button type="button" id="btn3dCloseInspector" aria-label="Đóng">✕</button>
+              </div>
+              <div id="hud3dInspectorBody" class="hud3d-inspector-body"></div>
+            </aside>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -305,6 +466,8 @@
 
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.146.0/build/three.min.js"></script>
+  <script src="warehouse3d.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

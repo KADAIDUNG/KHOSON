@@ -2,7 +2,9 @@ const SHEET_ID = "1CaSqTkGwf5SEf2oWLuripnxBwOZvLc1q1kUq1n2EXYc";
 const GIDS = {
   inbound: "0",
   stock: "1647974832",
-  movement: "1908215423"
+  movement: "1908215423",
+  paintRatio: "754629630",
+  endedProjects: "748749546"
 };
 
 const state = {
@@ -10,6 +12,8 @@ const state = {
   stock: [],
   movement: [],
   unified: [],
+  endedProjects: new Set(),
+  paintRatios: new Map(),
   errors: 0
 };
 
@@ -18,6 +22,7 @@ const numberAnimations = new WeakMap();
 const reportTables = new Map();
 const REPORT_PAGE_SIZE = 20;
 let selectedStockGroup = "";
+let selectedConsumptionProject = "";
 const BUSINESS_GROUPS = {
   "Sơn": new Set(["11000", "11001", "11020"]),
   "VLH": new Set(["11013", "11012", "11010"]),
@@ -40,7 +45,7 @@ const trendNumFmt = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 })
 const dateFmt = new Intl.DateTimeFormat("vi-VN");
 
 function csvUrl(gid) {
-  return `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}`;
+  return `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}&_t=${Date.now()}`;
 }
 
 function parseNumber(value) {
@@ -102,6 +107,13 @@ function normalizeBusinessQuantity(item) {
   return item;
 }
 
+function cleanProjectName(rawName) {
+  let name = String(rawName || "").trim().replace(/\s+/g, " ");
+  if (!name) return "";
+  name = name.replace(/^(?:(?:DG|VT|D\d+)\s+(?:TN|XK)\b|(?:DG|VT|D\d+)\b)\s*[-–—:]?\s*/i, "");
+  return name.trim();
+}
+
 function mapInbound(row) {
   const qty = parseNumber(row["Qty in unit of entry"] ?? row["Số lượng"] ?? 0);
   const date = parseDate(row["Document Date"] ?? row["Ngày chứng từ"]);
@@ -113,7 +125,8 @@ function mapInbound(row) {
     material: row["Material"] || row["Mã vật tư (Material)"] || "",
     description: row["Material Description"] || row["Diễn giải (Material description)"] || "",
     batch: row["Batch"] || row["Lô (Batch)"] || "",
-    project: row["Project name"] || row["Tên dự án (Project name)"] || "",
+    project: cleanProjectName(row["Project name"] || row["Tên dự án (Project name)"] || ""),
+    receiver: String(row["Đơn vị nhận"] ?? "").trim(),
     qty,
     unit: row["Unit of Entry"] || row["Đơn vị tính chính (Base unit)"] || "",
     movement: row["Document Header Text"] || ""
@@ -132,7 +145,7 @@ function mapStock(row) {
     material: row["Mã vật tư (Material)"] || "",
     description: row["Diễn giải (Material description)"] || "",
     batch: row["Lô (Batch)"] || "",
-    project: row["Tên dự án (Project name)"] || "",
+    project: cleanProjectName(row["Tên dự án (Project name)"] || ""),
     qty,
     unit: row["Đơn vị tính chính (Base unit)"] || "",
     movement: "Current Stock"
@@ -152,7 +165,7 @@ function mapMovement(row) {
     material: row["Material"] || "",
     description: row["Material Description"] || "",
     batch: row["Batch"] || "",
-    project: row["Project name"] || "",
+    project: cleanProjectName(row["Project name"] || ""),
     qty,
     unit: row["Base Unit of Measure"] || row["Unit of Entry"] || "",
     movement: row["Movement Type Text"] || row["Document Header Text"] || ""
@@ -190,14 +203,43 @@ function renderReportPage(id) {
   report.page = Math.min(Math.max(report.page, 0), pages - 1);
   body.replaceChildren();
   const fragment = document.createDocumentFragment();
-  for (const cells of report.rows.slice(report.page * REPORT_PAGE_SIZE, (report.page + 1) * REPORT_PAGE_SIZE)) {
+  for (const item of report.rows.slice(report.page * REPORT_PAGE_SIZE, (report.page + 1) * REPORT_PAGE_SIZE)) {
+    const cells = Array.isArray(item) ? item : item.cells;
+    const details = !Array.isArray(item) && Array.isArray(item.details) ? item.details : null;
     const row = document.createElement("tr");
+    if (!Array.isArray(item) && item.className) row.className = item.className;
     for (const value of cells) {
       const cell = document.createElement("td");
       cell.textContent = String(value);
       row.appendChild(cell);
     }
     fragment.appendChild(row);
+
+    if (details && details.length) {
+      row.classList.add("row-expandable");
+      row.title = "Bấm để xem / ẩn chi tiết các lượt";
+      const subRows = details.map((subCells) => {
+        const subTr = document.createElement("tr");
+        subTr.className = "row-sub-detail";
+        subTr.hidden = true;
+        for (const v of subCells) {
+          const td = document.createElement("td");
+          td.textContent = String(v);
+          subTr.appendChild(td);
+        }
+        fragment.appendChild(subTr);
+        return subTr;
+      });
+      row.addEventListener("click", () => {
+        const open = !row.classList.contains("is-expanded");
+        row.classList.toggle("is-expanded", open);
+        const firstTd = row.firstElementChild;
+        if (firstTd) {
+          firstTd.textContent = firstTd.textContent.replace(/^[▸▾]/, open ? "▾" : "▸");
+        }
+        subRows.forEach((tr) => { tr.hidden = !open; });
+      });
+    }
   }
   if (!report.rows.length) {
     const row = document.createElement("tr");
@@ -328,12 +370,72 @@ function consumptionMaterialKey(row) {
   return JSON.stringify([material, material ? "" : String(row.description || "").trim()]);
 }
 
+function formatPaintSplit(materialCode, qty, unit) {
+  const ratio = state.paintRatios.get(String(materialCode || "").trim());
+  if (!ratio || !qty) return "—";
+  const sonQty = qty * ratio.sonRatio;
+  const keoQty = qty * ratio.keoRatio;
+  const u = unit ? ` ${unit}` : "";
+  if (ratio.keo > 0) {
+    return `${numFmt.format(sonQty)} Sơn + ${numFmt.format(keoQty)} Keo${u}`;
+  }
+  return `${numFmt.format(sonQty)} Sơn${u}`;
+}
+
+function isEndedProject(name) {
+  return state.endedProjects.has(normalizeProjectKey(name));
+}
+
+function renderProjectDetails(bars, unit) {
+  const panel = byId("projectDetails");
+  if (!panel) return;
+  const matched = selectedConsumptionProject
+    ? bars.filter((row) => row.project === selectedConsumptionProject)
+    : [];
+  panel.hidden = !selectedConsumptionProject || !matched.length;
+  if (panel.hidden) return;
+
+  const ended = isEndedProject(selectedConsumptionProject);
+  byId("projectDetailsTitle").textContent = ended
+    ? `🔴 ${selectedConsumptionProject} (Đã kết thúc)`
+    : selectedConsumptionProject;
+  const totalQty = matched.reduce((s, r) => s + r.qty, 0);
+  byId("projectDetailsSummary").textContent =
+    `${matched.length} mã vật tư · Tổng xuất: ${trendNumFmt.format(totalQty)} ${unit}`;
+
+  const body = byId("projectDetailsBody");
+  body.replaceChildren();
+  const fragment = document.createDocumentFragment();
+  for (const row of matched) {
+    const tr = document.createElement("tr");
+    if (ended) tr.className = "row-ended";
+    for (const val of [
+      row.businessGroup || "Khác",
+      row.materialCode || "Không có mã",
+      row.description || "—",
+      trendNumFmt.format(row.qty),
+      unit,
+      formatPaintSplit(row.materialCode, row.qty, unit)
+    ]) {
+      const td = document.createElement("td");
+      td.textContent = val;
+      tr.appendChild(td);
+    }
+    fragment.appendChild(tr);
+  }
+  body.appendChild(fragment);
+}
+
 function renderConsumption(data) {
   const outbound = getTrendRows(data).filter((row) => row.qty < 0);
   const rows = outbound.filter((row) => String(row.project || "").trim());
   const projects = [...new Set(rows.map((row) => row.project.trim()))]
     .sort((a, b) => a.localeCompare(b, "vi"));
-  const project = populateConsumptionSelect("consumptionProject", projects.map((name) => [name, name]), "Tất cả dự án");
+  const project = populateConsumptionSelect(
+    "consumptionProject",
+    projects.map((name) => [name, isEndedProject(name) ? `🔴 ${name} (Đã kết thúc)` : name]),
+    "Tất cả dự án"
+  );
   const projectRows = rows.filter((row) => !project || row.project.trim() === project);
   const materials = new Map();
   for (const row of projectRows) {
@@ -355,43 +457,194 @@ function renderConsumption(data) {
     if (trendUnit(row) !== unit) continue;
     const key = JSON.stringify([row.project.trim(), consumptionMaterialKey(row)]);
     if (!totals.has(key)) totals.set(key, {
-      project: row.project.trim(), material: materials.get(consumptionMaterialKey(row)),
-      materialCode: String(row.material || "").trim(), description: String(row.description || "").trim(), qty: 0
+      project: row.project.trim(),
+      businessGroup: row.businessGroup || "Khác",
+      material: materials.get(consumptionMaterialKey(row)),
+      materialCode: String(row.material || "").trim(),
+      description: String(row.description || "").trim(),
+      qty: 0
     });
     totals.get(key).qty -= row.qty;
   }
   const bars = [...totals.values()].sort((a, b) => b.qty - a.qty || a.project.localeCompare(b.project, "vi") || a.material.localeCompare(b.material, "vi"));
+
+  // Gộp theo từng Dự án × 3 nhóm vật tư (Sơn, VLH, Khí) để vẽ biểu đồ chồng gọn gàng
+  const projectMap = new Map();
+  for (const row of bars) {
+    if (!projectMap.has(row.project)) {
+      projectMap.set(row.project, {
+        project: row.project,
+        ended: isEndedProject(row.project),
+        "Sơn": 0,
+        "VLH": 0,
+        "Khí": 0,
+        "Khác": 0,
+        total: 0
+      });
+    }
+    const p = projectMap.get(row.project);
+    const grp = ["Sơn", "VLH", "Khí"].includes(row.businessGroup) ? row.businessGroup : "Khác";
+    p[grp] += row.qty;
+    p.total += row.qty;
+  }
+  const stackedProjects = [...projectMap.values()].sort(
+    (a, b) => b.total - a.total || a.project.localeCompare(b.project, "vi")
+  );
+  if (selectedConsumptionProject && !projectMap.has(selectedConsumptionProject)) {
+    selectedConsumptionProject = "";
+  }
+
+  const groupDefs = [
+    { key: "Sơn", color: "#e26038" },
+    { key: "VLH", color: "#899e72" },
+    { key: "Khí", color: "#538fa6" }
+  ];
+  if (stackedProjects.some((p) => p["Khác"] > 0)) {
+    groupDefs.push({ key: "Khác", color: "#9c8bc4" });
+  }
+
+  const series = groupDefs.map((g) => ({
+    name: g.key,
+    type: "bar",
+    stack: "total",
+    barMaxWidth: 24,
+    itemStyle: { color: g.color, borderRadius: 2 },
+    emphasis: { focus: "series" },
+    data: stackedProjects.map((p) => ({
+      value: p[g.key] || 0,
+      project: p.project,
+      ended: p.ended,
+      total: p.total,
+      unit,
+      itemStyle: p.ended ? { borderColor: "#c63631", borderWidth: 1.5 } : undefined
+    }))
+  }));
+
+  // Series trong suốt chỉ để hiện tổng số ở cuối thanh chồng
+  series.push({
+    name: "Tổng",
+    type: "bar",
+    stack: "total",
+    barMaxWidth: 24,
+    silent: true,
+    itemStyle: { color: "transparent" },
+    tooltip: { show: false },
+    label: {
+      show: true,
+      position: "right",
+      formatter: (params) => trendNumFmt.format(params.data.total),
+      color: "#384b44",
+      fontWeight: 700,
+      fontSize: 11
+    },
+    data: stackedProjects.map((p) => ({ value: 0, total: p.total, project: p.project }))
+  });
+
   charts.consumption.setOption({
     ...chartOptionBase(),
-    grid: { left: 12, right: 105, top: 16, bottom: 30, containLabel: true },
+    legend: {
+      top: 0,
+      left: 0,
+      data: groupDefs.map((g) => g.key),
+      textStyle: { color: "#4e6058", fontSize: 11, fontWeight: 600 }
+    },
+    grid: { left: 12, right: 95, top: 36, bottom: 28, containLabel: true },
     tooltip: {
-      trigger: "item",
-      formatter: (params) => {
-        const row = params.data;
-        const text = document.createElement("div");
-        text.textContent = `${row.project} · ${row.material}: ${trendNumFmt.format(row.value)} ${row.unit}`;
-        return text;
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      formatter: (items) => {
+        const idx = items?.[0]?.dataIndex;
+        const p = stackedProjects[idx];
+        if (!p) return "";
+        const title = p.ended ? `🔴 ${p.project} (Đã kết thúc)` : p.project;
+        const lines = groupDefs
+          .filter((g) => p[g.key] > 0)
+          .map((g) => `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${g.color};margin-right:6px"></span>${g.key}: <b>${trendNumFmt.format(p[g.key])} ${unit}</b>`);
+        return `<div style="font-size:12px;line-height:1.6"><b>${title}</b><br/>${lines.join("<br/>")}<br/><span style="color:#65756a">Tổng: <b>${trendNumFmt.format(p.total)} ${unit}</b> · Bấm vào thanh để xem chi tiết mã VT</span></div>`;
       }
     },
     xAxis: { type: "value", name: unit, splitLine: { lineStyle: { color: "#edf1f2" } }, axisLabel: { color: "#809097" } },
     yAxis: {
-      type: "category", inverse: true, data: bars.map((row) => `${row.project} · ${row.material}`),
-      axisLabel: { color: "#607077", width: 260, overflow: "truncate", fontSize: 10 }
+      type: "category",
+      inverse: true,
+      triggerEvent: true,
+      data: stackedProjects.map((p) => `${p.ended ? "[KT] " : ""}${p.project}`),
+      axisLabel: {
+        width: 250,
+        overflow: "truncate",
+        fontSize: 11,
+        fontWeight: (val) => String(val).startsWith("[KT] ") ? 700 : 500,
+        color: (val) => String(val).startsWith("[KT] ") ? "#c63631" : "#4b5e56"
+      }
     },
-    dataZoom: bars.length > 10 ? [{ type: "slider", yAxisIndex: 0, right: 5, width: 12, startValue: 0, endValue: 9 }, { type: "inside", yAxisIndex: 0 }] : [],
-    series: [{
-      type: "bar", data: bars.map((row) => ({ value: row.qty, project: row.project, material: row.material, unit })), barMaxWidth: 22,
-      itemStyle: { color: "#168f82", borderRadius: [0, 5, 5, 0] },
-      label: { show: true, position: "right", formatter: (params) => trendNumFmt.format(params.value), color: "#465a4e" }
-    }],
-    graphic: bars.length ? [] : [{ type: "text", left: "center", top: "middle", style: { text: "Không có dữ liệu phù hợp", fill: "#809097", fontSize: 13 } }]
+    dataZoom: stackedProjects.length > 12
+      ? [{ type: "slider", yAxisIndex: 0, right: 4, width: 12, startValue: 0, endValue: 11 }, { type: "inside", yAxisIndex: 0 }]
+      : [],
+    series,
+    graphic: stackedProjects.length ? [] : [{ type: "text", left: "center", top: "middle", style: { text: "Không có dữ liệu phù hợp", fill: "#809097", fontSize: 13 } }]
   }, true);
+
+  renderProjectDetails(bars, unit);
+
   const missingProject = outbound.length - rows.length;
-  byId("consumptionNote").textContent = `Mỗi thanh là một mã vật tư của một dự án; chỉ tính đơn vị được chọn. ${numFmt.format(missingProject)} dòng xuất thiếu dự án không được tính. Dòng thiếu ngày hoặc đơn vị không được tính; VLH từ kg quy đổi sang tấn.`;
+  byId("consumptionNote").textContent = `Biểu đồ chồng gộp 3 nhóm Sơn · VLH · Khí cho từng dự án (nhãn đỏ [KT] = dự án đã kết thúc). Bấm vào bất kỳ thanh dự án nào để mở chi tiết từng mã vật tư bên dưới. ${numFmt.format(missingProject)} dòng xuất thiếu dự án không được tính.`;
   const search = byId("projectReportSearch").value.trim().toLocaleLowerCase("vi-VN");
   setReportRows("projectReport", bars.filter((row) =>
     `${row.project} ${row.material}`.toLocaleLowerCase("vi-VN").includes(search)
-  ).map((row) => [row.project, row.materialCode || "Không có mã", row.description || "—", trendNumFmt.format(row.qty), unit]));
+  ).map((row) => {
+    const ended = isEndedProject(row.project);
+    return {
+      className: ended ? "row-ended" : "",
+      cells: [
+        row.project,
+        ended ? "Đã kết thúc" : "Hoạt động",
+        row.materialCode || "Không có mã",
+        row.description || "—",
+        trendNumFmt.format(row.qty),
+        unit
+      ]
+    };
+  }));
+
+  // Bảng vật tư tồn kho theo dự án (ưu tiên dự án đã kết thúc lên trên và tô đỏ)
+  const stockByProj = new Map();
+  const stockRows = data.filter((r) => r.type === "Tồn kho" && String(r.project || "").trim());
+  for (const r of stockRows) {
+    const proj = r.project.trim();
+    if (project && proj !== project) continue;
+    const matCode = String(r.material || "").trim();
+    const displayed = displayStockQuantity(r);
+    const u = String(displayed.unit || "").trim() || "Không rõ";
+    const key = JSON.stringify([proj, matCode, u.toLocaleUpperCase("vi-VN")]);
+    if (!stockByProj.has(key)) {
+      stockByProj.set(key, {
+        project: proj,
+        material: matCode,
+        description: String(r.description || "").trim(),
+        qty: 0,
+        unit: u,
+        ended: isEndedProject(proj)
+      });
+    }
+    stockByProj.get(key).qty += displayed.qty;
+  }
+  const projectStockList = [...stockByProj.values()]
+    .filter((row) => Math.abs(row.qty) > 1e-9)
+    .filter((row) => `${row.project} ${row.material} ${row.description}`.toLocaleLowerCase("vi-VN").includes(search))
+    .sort((a, b) => Number(b.ended) - Number(a.ended) || b.qty - a.qty || a.project.localeCompare(b.project, "vi"));
+
+  setReportRows("projectStockReport", projectStockList.map((row) => ({
+    className: row.ended ? "row-ended" : "",
+    cells: [
+      row.project,
+      row.ended ? "Đã kết thúc" : "Hoạt động",
+      row.material || "Không có mã",
+      row.description || "—",
+      trendNumFmt.format(row.qty),
+      row.unit,
+      formatPaintSplit(row.material, row.qty, row.unit)
+    ]
+  })));
 }
 
 function dateInputValue(date) {
@@ -607,7 +860,7 @@ function applyFilters(ignoreDates = false) {
     if (businessGroup && r.businessGroup.toLowerCase() !== businessGroup) return false;
     if (group && r.group.toLowerCase() !== group) return false;
     if (keyword) {
-      const text = `${r.material} ${r.description}`.toLowerCase();
+      const text = `${r.material} ${r.description} ${r.project || ""} ${r.receiver || ""}`.toLowerCase();
       if (!text.includes(keyword)) return false;
     }
     return true;
@@ -619,18 +872,115 @@ function renderKpi(data) {
   const stock = data.filter((x) => x.type === "Tồn kho");
   const movement = data.filter((x) => x.type === "Giao dịch");
   const totalInbound = inbound.reduce((s, x) => s + x.qty, 0);
-  const totalStock = stock.reduce((s, x) => s + x.qty, 0);
   const selectedGroup = byId("businessGroupFilter").value;
   animateNumber(byId("kpiInbound"), inbound.length);
-  animateNumber(byId("kpiStock"), totalStock);
+  const inSon = inbound.filter((x) => x.businessGroup === "Sơn").length;
+  const inVlh = inbound.filter((x) => x.businessGroup === "VLH").length;
+  const inKhi = inbound.filter((x) => x.businessGroup === "Khí").length;
+  const inOther = inbound.length - inSon - inVlh - inKhi;
+  const inSplitEl = byId("kpiInboundSplit");
+  if (inSplitEl) {
+    inSplitEl.innerHTML = `
+      <div class="kpi-move-stat is-son"><strong>${numFmt.format(inSon)}</strong><span>Sơn</span></div>
+      <div class="kpi-move-stat is-vlh"><strong>${numFmt.format(inVlh)}</strong><span>VLH</span></div>
+      <div class="kpi-move-stat is-khi"><strong>${numFmt.format(inKhi)}</strong><span>Khí</span></div>
+      ${inOther > 0 ? `<div class="kpi-move-stat is-other"><strong>${numFmt.format(inOther)}</strong><span>Nhóm khác</span></div>` : ""}
+    `;
+  }
   animateNumber(byId("kpiMove"), movement.length);
+  const moveInCount = movement.filter((x) => !isTransfer(x) && x.qty > 0).length;
+  const moveOutCount = movement.filter((x) => !isTransfer(x) && x.qty < 0).length;
+  const moveOtherCount = movement.length - moveInCount - moveOutCount;
+  const moveSplitEl = byId("kpiMoveSplit");
+  if (moveSplitEl) {
+    moveSplitEl.innerHTML = `
+      <div class="kpi-move-stat is-in"><strong>${numFmt.format(moveInCount)}</strong><span>Phiếu nhập</span></div>
+      <div class="kpi-move-stat is-out"><strong>${numFmt.format(moveOutCount)}</strong><span>Phiếu xuất</span></div>
+      ${moveOtherCount > 0 ? `<div class="kpi-move-stat is-other"><strong>${numFmt.format(moveOtherCount)}</strong><span>Chuyển tồn / khác</span></div>` : ""}
+    `;
+  }
   animateNumber(byId("kpiMaterial"), new Set(data.map((x) => x.material).filter(Boolean)).size);
-  animateNumber(byId("kpiProject"), new Set(data.map((x) => x.project).filter(Boolean)).size);
+  const countGroupMaterials = (grp) =>
+    new Set(data.filter((x) => x.material && x.businessGroup === grp).map((x) => x.material)).size;
+  const matSon = countGroupMaterials("Sơn");
+  const matVlh = countGroupMaterials("VLH");
+  const matKhi = countGroupMaterials("Khí");
+  const matKhac = countGroupMaterials("Khác");
+  const matSplitEl = byId("kpiMaterialSplit");
+  if (matSplitEl) {
+    matSplitEl.innerHTML = `
+      <div class="kpi-move-stat is-son"><strong>${numFmt.format(matSon)}</strong><span>Sơn</span></div>
+      <div class="kpi-move-stat is-vlh"><strong>${numFmt.format(matVlh)}</strong><span>VLH</span></div>
+      <div class="kpi-move-stat is-khi"><strong>${numFmt.format(matKhi)}</strong><span>Khí</span></div>
+      ${matKhac > 0 ? `<div class="kpi-move-stat is-other"><strong>${numFmt.format(matKhac)}</strong><span>Nhóm khác</span></div>` : ""}
+    `;
+  }
+  const projectKeys = new Set(
+    data.map((x) => normalizeProjectKey(x.project)).filter(Boolean)
+  );
+  const endedProjectCount = [...projectKeys].filter((k) => state.endedProjects.has(k)).length;
+  const activeProjectCount = projectKeys.size - endedProjectCount;
+  animateNumber(byId("kpiProject"), projectKeys.size);
+  const projSplitEl = byId("kpiProjectSplit");
+  if (projSplitEl) {
+    projSplitEl.innerHTML = `
+      <div class="kpi-move-stat is-in"><strong>${numFmt.format(activeProjectCount)}</strong><span>Hoạt động</span></div>
+      <div class="kpi-move-stat is-out"><strong>${numFmt.format(endedProjectCount)}</strong><span>Kết thúc</span></div>
+    `;
+  }
   animateNumber(byId("kpiError"), state.errors);
   byId("kpiInbound").title = `Tổng SL nhập: ${numFmt.format(totalInbound)}`;
-  byId("kpiStock").title = `Tồn kho chính xác: ${numFmt.format(totalStock)}`;
-  byId("kpiStock").closest(".kpi-card").querySelector(".kpi-note").textContent =
-    selectedGroup === "VLH" ? "Kg được quy đổi sang tấn" : "Có thể khác đơn vị";
+
+  // Tách tồn kho theo từng đơn vị tính
+  const unitTotals = new Map();
+  for (const item of stock) {
+    const rawUnit = String(item.unit || "").trim();
+    const key = rawUnit ? rawUnit.toLocaleUpperCase("vi-VN") : "__NONE__";
+    const entry = unitTotals.get(key) || { label: rawUnit || "Chưa có ĐVT", qty: 0 };
+    entry.qty += item.qty;
+    unitTotals.set(key, entry);
+  }
+  const units = [...unitTotals.values()]
+    .filter((u) => Math.abs(u.qty) > 1e-9)
+    .sort((a, b) => Math.abs(b.qty) - Math.abs(a.qty));
+
+  const kpiStockEl = byId("kpiStock");
+  const kpiNoteEl = kpiStockEl.closest(".kpi-card").querySelector(".kpi-note");
+  cancelAnimationFrame(numberAnimations.get(kpiStockEl));
+
+  if (units.length <= 1) {
+    kpiStockEl.classList.remove("kpi-stock-multi", "kpi-stock-grid");
+    const single = units[0] || { label: "", qty: 0 };
+    animateNumber(kpiStockEl, single.qty);
+    kpiStockEl.title = single.label
+      ? `Tồn kho chính xác: ${numFmt.format(single.qty)} ${single.label}`
+      : `Tồn kho chính xác: ${numFmt.format(single.qty)}`;
+    if (selectedGroup === "VLH") {
+      kpiNoteEl.textContent = single.label
+        ? `ĐVT: ${single.label} (Kg quy đổi sang tấn)`
+        : "Kg được quy đổi sang tấn";
+    } else {
+      kpiNoteEl.textContent = single.label ? `Đơn vị tính: ${single.label}` : "Tổng số lượng";
+    }
+  } else {
+    kpiStockEl.classList.add("kpi-stock-multi");
+    kpiStockEl.classList.toggle("kpi-stock-grid", units.length >= 3);
+    kpiStockEl.replaceChildren();
+    for (const u of units) {
+      const row = document.createElement("span");
+      row.className = "kpi-unit-row";
+      const val = document.createElement("strong");
+      val.textContent = numFmt.format(u.qty);
+      const unitTag = document.createElement("em");
+      unitTag.textContent = u.label;
+      row.append(val, unitTag);
+      kpiStockEl.appendChild(row);
+    }
+    kpiStockEl.title = units.map((u) => `${numFmt.format(u.qty)} ${u.label}`).join(" | ");
+    kpiNoteEl.textContent = selectedGroup === "VLH"
+      ? `Tách ${units.length} ĐVT · Kg quy đổi sang tấn`
+      : `Tách theo ${units.length} đơn vị tính`;
+  }
 }
 
 function renderTable(data) {
@@ -647,6 +997,7 @@ function renderTable(data) {
       <td>${r.description || "-"}</td>
       <td>${r.batch || "-"}</td>
       <td>${r.project || "-"}</td>
+      <td>${r.receiver || "-"}</td>
       <td>${numFmt.format(r.qty)}</td>
       <td>${r.unit || "-"}</td>
       <td>${r.movement || "-"}</td>
@@ -904,12 +1255,258 @@ function populateFilters() {
   byId("groupFilter").innerHTML = `<option value="">Tất cả</option>${groups.map((g) => `<option>${g}</option>`).join("")}`;
 }
 
+let lastDailyReportText = "";
+
+function getLatestInboundDateStr() {
+  const latestTime = state.inbound.reduce(
+    (latest, row) => (row.date && !isTransfer(row) ? Math.max(latest, row.date.getTime()) : latest),
+    -Infinity
+  );
+  return Number.isFinite(latestTime) ? dateInputValue(new Date(latestTime)) : dateInputValue(new Date());
+}
+
+function summarizeByUnit(rows, absValue = false) {
+  const map = new Map();
+  for (const r of rows) {
+    const raw = String(r.unit || "").trim();
+    const key = raw ? raw.toLocaleUpperCase("vi-VN") : "__NONE__";
+    const entry = map.get(key) || { label: raw || "Chưa có ĐVT", qty: 0 };
+    entry.qty += absValue ? Math.abs(r.qty) : r.qty;
+    map.set(key, entry);
+  }
+  return [...map.values()]
+    .filter((u) => Math.abs(u.qty) > 1e-9)
+    .sort((a, b) => Math.abs(b.qty) - Math.abs(a.qty));
+}
+
+function renderDailyReport() {
+  const dateInput = byId("dailyReportDate");
+  if (!dateInput) return;
+  if (!dateInput.value) {
+    dateInput.value = dateInputValue(new Date());
+  }
+  const selectedDateStr = dateInput.value;
+  const selectedGroup = byId("dailyGroupFilter")?.value || "";
+  const displayDate = selectedDateStr
+    ? `${selectedDateStr.slice(8, 10)}/${selectedDateStr.slice(5, 7)}/${selectedDateStr.slice(0, 4)}`
+    : "Hôm nay";
+
+  byId("dailyReportHeading").textContent = `Báo cáo kho ngày ${displayDate}`;
+  byId("dailyReportSubtitle").textContent = selectedGroup
+    ? `Phạm vi: Nhóm ${selectedGroup} · Tồn kho hiện tại & nhập – xuất ngày ${displayDate}`
+    : `Phạm vi: Tất cả (Sơn · VLH · Khí) · Tồn kho hiện tại & nhập – xuất ngày ${displayDate}`;
+
+  const dayRows = state.inbound.filter((r) => {
+    if (!r.date || r.qty === 0 || isTransfer(r)) return false;
+    if (dateInputValue(r.date) !== selectedDateStr) return false;
+    if (selectedGroup && r.businessGroup !== selectedGroup) return false;
+    return true;
+  });
+
+  const inRows = dayRows.filter((r) => r.qty > 0);
+  const outRows = dayRows.filter((r) => r.qty < 0);
+  const inUnits = summarizeByUnit(inRows, true);
+  const outUnits = summarizeByUnit(outRows, true);
+
+  byId("dailyInCount").textContent = numFmt.format(inRows.length);
+  byId("dailyInNote").textContent = `${numFmt.format(inRows.length)} dòng nhập trong ngày`;
+  byId("dailyInUnits").innerHTML = inUnits.length
+    ? inUnits.map((u) => `<div class="kpi-move-stat is-in"><strong>${numFmt.format(u.qty)}</strong><span>${u.label}</span></div>`).join("")
+    : `<div class="kpi-move-stat"><strong>0</strong><span>Chưa có phát sinh</span></div>`;
+
+  byId("dailyOutCount").textContent = numFmt.format(outRows.length);
+  byId("dailyOutNote").textContent = `${numFmt.format(outRows.length)} dòng xuất trong ngày`;
+  byId("dailyOutUnits").innerHTML = outUnits.length
+    ? outUnits.map((u) => `<div class="kpi-move-stat is-out"><strong>${numFmt.format(u.qty)}</strong><span>${u.label}</span></div>`).join("")
+    : `<div class="kpi-move-stat"><strong>0</strong><span>Chưa có phát sinh</span></div>`;
+
+  // Tồn kho hiện tại theo nhóm lọc
+  const stockRows = state.stock.filter((r) => !selectedGroup || r.businessGroup === selectedGroup);
+  const stockUnits = summarizeByUnit(stockRows, false);
+  const stockEl = byId("dailyStockSummary");
+  if (stockUnits.length <= 1) {
+    stockEl.classList.remove("kpi-stock-multi", "kpi-stock-grid");
+    const single = stockUnits[0] || { qty: 0, label: "" };
+    stockEl.textContent = numFmt.format(single.qty);
+    byId("dailyStockNote").textContent = single.label ? `ĐVT: ${single.label}` : "Ảnh chụp tồn hiện tại";
+  } else {
+    stockEl.classList.add("kpi-stock-multi");
+    stockEl.classList.toggle("kpi-stock-grid", stockUnits.length >= 3);
+    stockEl.replaceChildren();
+    for (const u of stockUnits) {
+      const row = document.createElement("span");
+      row.className = "kpi-unit-row";
+      const val = document.createElement("strong");
+      val.textContent = numFmt.format(u.qty);
+      const tag = document.createElement("em");
+      tag.textContent = u.label;
+      row.append(val, tag);
+      stockEl.appendChild(row);
+    }
+    byId("dailyStockNote").textContent = `Tách theo ${stockUnits.length} đơn vị tính`;
+  }
+
+  const activeDayProjects = [...new Set(outRows.map((r) => r.project).filter(Boolean))];
+  byId("dailyProjectCount").textContent = numFmt.format(activeDayProjects.length);
+  byId("dailyProjectNote").textContent = activeDayProjects.length
+    ? activeDayProjects.slice(0, 2).join(", ") + (activeDayProjects.length > 2 ? ` +${activeDayProjects.length - 2}` : "")
+    : "Không có xuất dự án trong ngày";
+
+  // Tra cứu tồn kho hiện tại theo từng mã vật tư
+  const stockByMaterial = new Map();
+  for (const s of state.stock) {
+    const code = String(s.material || "").trim();
+    if (!code) continue;
+    const disp = displayStockQuantity(s);
+    const u = String(disp.unit || "").trim();
+    const uKey = u ? u.toLocaleUpperCase("vi-VN") : "__NONE__";
+    if (!stockByMaterial.has(code)) stockByMaterial.set(code, new Map());
+    const uMap = stockByMaterial.get(code);
+    const entry = uMap.get(uKey) || { label: u, qty: 0 };
+    entry.qty += disp.qty;
+    uMap.set(uKey, entry);
+  }
+  const formatMaterialStock = (materialCode) => {
+    const uMap = stockByMaterial.get(String(materialCode || "").trim());
+    if (!uMap) return "0";
+    const entries = [...uMap.values()].filter((e) => Math.abs(e.qty) > 1e-9);
+    if (!entries.length) return "0";
+    return entries.map((e) => `${trendNumFmt.format(e.qty)}${e.label ? ` ${e.label}` : ""}`).join(" · ");
+  };
+
+  // Bảng 1: Tổng hợp Nhập - Xuất trong ngày (gộp các mã trùng, bấm để xổ chi tiết)
+  const dailyGrouped = new Map();
+  for (const r of dayRows) {
+    const isIn = r.qty > 0;
+    const matCode = String(r.material || "").trim();
+    const unitRaw = String(r.unit || "").trim();
+    const key = JSON.stringify([isIn ? "IN" : "OUT", matCode, unitRaw.toLocaleUpperCase("vi-VN")]);
+    if (!dailyGrouped.has(key)) {
+      dailyGrouped.set(key, {
+        isIn,
+        businessGroup: r.businessGroup || "Khác",
+        material: matCode,
+        description: String(r.description || "").trim(),
+        unit: unitRaw || "—",
+        totalQty: 0,
+        projects: new Set(),
+        receivers: new Set(),
+        hasEndedProject: false,
+        items: []
+      });
+    }
+    const g = dailyGrouped.get(key);
+    const absQty = Math.abs(r.qty);
+    g.totalQty += absQty;
+    if (r.project) {
+      g.projects.add(r.project);
+      if (isEndedProject(r.project)) g.hasEndedProject = true;
+    }
+    if (r.receiver) g.receivers.add(r.receiver);
+    g.items.push(r);
+  }
+
+  const movementTableRows = [...dailyGrouped.values()]
+    .sort((a, b) => Number(b.isIn) - Number(a.isIn) || b.totalQty - a.totalQty || a.material.localeCompare(b.material, "vi"))
+    .map((g) => {
+      const projArr = [...g.projects];
+      const projLabel = projArr.length === 0
+        ? "—"
+        : (projArr.length === 1
+          ? (isEndedProject(projArr[0]) ? `${projArr[0]} (Đã kết thúc)` : projArr[0])
+          : `${projArr.length} dự án (${projArr[0]}…)`);
+      const recvArr = [...g.receivers];
+      const recvLabel = recvArr.length === 0
+        ? "—"
+        : (recvArr.length === 1 ? recvArr[0] : `${recvArr.length} đơn vị (${recvArr[0]}…)`);
+      const stockText = formatMaterialStock(g.material);
+      const countTag = g.items.length > 1 ? ` (${g.items.length} lượt)` : "";
+      const details = g.items.map((r, idx) => {
+        const absQty = Math.abs(r.qty);
+        const ended = r.project && isEndedProject(r.project);
+        return [
+          `↳ Lượt #${idx + 1}`,
+          r.batch ? `Lô: ${r.batch}` : (r.businessGroup || "—"),
+          r.material || "Không có mã",
+          r.movement ? `${r.description || "—"} · ${r.movement}` : (r.description || "—"),
+          r.project ? (ended ? `${r.project} (Đã kết thúc)` : r.project) : "—",
+          r.receiver || "—",
+          trendNumFmt.format(absQty),
+          r.unit || "—",
+          "",
+          formatPaintSplit(r.material, absQty, r.unit)
+        ];
+      });
+      return {
+        className: g.hasEndedProject ? "row-ended" : (g.isIn ? "row-daily-in" : "row-daily-out"),
+        cells: [
+          `▸ ${g.isIn ? "Nhập kho" : "Xuất kho"}${countTag}`,
+          g.businessGroup,
+          g.material || "Không có mã",
+          g.description || "—",
+          projLabel,
+          recvLabel,
+          trendNumFmt.format(g.totalQty),
+          g.unit,
+          stockText,
+          formatPaintSplit(g.material, g.totalQty, g.unit)
+        ],
+        details
+      };
+    });
+  setReportRows("dailyMovementReport", movementTableRows);
+
+  // Bảng 2: Tóm tắt Tồn kho hiện tại theo nhóm vật tư & ĐVT
+  const dailyStockRows = [];
+  for (const [businessGroup, codes] of Object.entries(BUSINESS_GROUPS)) {
+    if (selectedGroup && businessGroup !== selectedGroup) continue;
+    for (const code of codes) {
+      const codeStock = stockRows.filter((r) => trendMaterial(r) === code);
+      const skuCount = new Set(codeStock.map((r) => String(r.material || "").trim()).filter(Boolean)).size;
+      for (const total of stockTotalsByUnit(stockRows, code)) {
+        dailyStockRows.push([
+          businessGroup,
+          `${code} · ${MATERIAL_NAMES[code]}`,
+          numFmt.format(skuCount),
+          trendNumFmt.format(total.qty),
+          total.unit
+        ]);
+      }
+    }
+  }
+  setReportRows("dailyStockReport", dailyStockRows);
+
+  // Chuẩn bị nội dung text copy gửi Zalo / Email
+  const fmtUnitList = (list) => list.length ? list.map((u) => `${numFmt.format(u.qty)} ${u.label}`).join(" | ") : "0";
+  const lines = [
+    `📊 BÁO CÁO KHO VẬT TƯ NGÀY ${displayDate}${selectedGroup ? ` (${selectedGroup})` : ""}`,
+    `────────────────────`,
+    `1. NHẬP TRONG NGÀY (${inRows.length} dòng): ${fmtUnitList(inUnits)}`,
+    `2. XUẤT TRONG NGÀY (${outRows.length} dòng): ${fmtUnitList(outUnits)}`,
+    activeDayProjects.length ? `   • Dự án xuất: ${activeDayProjects.join(", ")}` : `   • Dự án xuất: Không phát sinh`,
+    `3. TỒN KHO HIỆN TẠI: ${fmtUnitList(stockUnits)}`,
+    ...dailyStockRows.map((r) => `   • [${r[0]}] ${r[1]}: ${r[3]} ${r[4]} (${r[2]} mã)`),
+    `────────────────────`,
+    `Link xem chi tiết: ${location.origin}${location.pathname}#daily`
+  ];
+  lastDailyReportText = lines.join("\n");
+}
+
 function renderAll() {
   const filtered = applyFilters();
   renderKpi(filtered);
   renderTable(filtered);
   renderCharts(filtered);
   renderComparison();
+  renderDailyReport();
+  if (window.Warehouse3D) {
+    window.Warehouse3D.updateData({
+      stock: state.stock,
+      inbound: state.inbound,
+      filtered,
+      errors: state.errors
+    });
+  }
   requestAnimationFrame(resizeVisibleCharts);
 }
 
@@ -930,6 +1527,13 @@ function createCharts() {
   charts.groupPie = initChart("chartStockGroupPie");
   charts.inboundTrend = initChart("chartInboundTrend");
   charts.consumption = initChart("chartConsumption");
+  charts.consumption.on("click", (params) => {
+    const clickedName = params?.data?.project ||
+      (params?.componentType === "yAxis" ? String(params.value || "").replace(/^\[KT\]\s*/, "") : "");
+    if (!clickedName) return;
+    selectedConsumptionProject = selectedConsumptionProject === clickedName ? "" : clickedName;
+    renderConsumption(applyFilters());
+  });
   charts.compareFlow = initChart("chartCompareFlow");
   charts.compareProjects = initChart("chartCompareProjects");
   window.addEventListener("resize", resizeVisibleCharts);
@@ -950,7 +1554,9 @@ const PAGES = {
   movements: ["NHẬP – XUẤT", "Dòng chảy vật tư", "Theo dõi nhập và xuất theo tháng."],
   projects: ["DỰ ÁN", "Vật tư theo dự án", "Lượng xuất kho ước tính cho từng dự án."],
   compare: ["SO SÁNH", "Đối chiếu hai kỳ", "So sánh nhập, xuất và lượng xuất theo dự án."],
-  details: ["DỮ LIỆU", "Dữ liệu chi tiết", "Tra cứu các dòng dữ liệu đã chuẩn hóa."]
+  details: ["DỮ LIỆU", "Dữ liệu chi tiết", "Tra cứu các dòng dữ liệu đã chuẩn hóa."],
+  daily: ["BÁO CÁO NGÀY", "Báo cáo tồn kho & nhập – xuất", "Tổng hợp tồn kho hiện tại và phát sinh nhập – xuất trong ngày."],
+  warehouse3d: ["DIGITAL TWIN 3D", "Không gian kho 3D AAA", "Quan sát tồn kho 3 phân khu và luồng xuất dự án trực tiếp trong không gian 3D."]
 };
 
 function showPage() {
@@ -967,22 +1573,68 @@ function showPage() {
   byId("pageEyebrow").textContent = eyebrow;
   byId("pageTitle").textContent = title;
   byId("pageSubtitle").textContent = subtitle;
+  if (window.Warehouse3D) {
+    window.Warehouse3D.setVisible(page === "warehouse3d");
+  }
   requestAnimationFrame(resizeVisibleCharts);
+}
+
+function normalizeProjectKey(name) {
+  return cleanProjectName(name).toLowerCase();
+}
+
+function parseEndedProjects(rows) {
+  const ended = new Set();
+  for (const row of rows || []) {
+    const key = normalizeProjectKey(row["Project name"] ?? row["Tên dự án"] ?? "");
+    if (!key) continue;
+    const status = String(row["Status"] ?? row["Trạng thái"] ?? "")
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    if (!status || status.includes("ket thuc") || status.includes("hoan thanh") || status.includes("dong")) {
+      ended.add(key);
+    }
+  }
+  return ended;
+}
+
+function parsePaintRatios(rows) {
+  const map = new Map();
+  for (const row of rows || []) {
+    const material = String(row["Mã vật tư (Material)"] ?? row["Material"] ?? "").trim();
+    if (!material) continue;
+    const slSon = parseNumber(row["SL Sơn"] ?? 0);
+    const slKeo = parseNumber(row["SL Keo"] ?? 0);
+    const total = slSon + slKeo;
+    if (total > 0) {
+      map.set(material, {
+        son: slSon,
+        keo: slKeo,
+        total,
+        sonRatio: slSon / total,
+        keoRatio: slKeo / total
+      });
+    }
+  }
+  return map;
 }
 
 async function loadData() {
   byId("loading").classList.remove("hidden");
   try {
-    const [inboundRaw, stockRaw, movementRaw] = await Promise.all([
+    const [inboundRaw, stockRaw, movementRaw, paintRatioRaw, endedProjectsRaw] = await Promise.all([
       loadCsv(csvUrl(GIDS.inbound)),
       loadCsv(csvUrl(GIDS.stock)),
-      loadCsv(csvUrl(GIDS.movement))
+      loadCsv(csvUrl(GIDS.movement)),
+      loadCsv(csvUrl(GIDS.paintRatio)).catch(() => []),
+      loadCsv(csvUrl(GIDS.endedProjects)).catch(() => [])
     ]);
 
     state.inbound = inboundRaw.map(mapInbound);
     state.stock = stockRaw.map(mapStock);
     state.movement = movementRaw.map(mapMovement);
     state.unified = [...state.inbound, ...state.stock, ...state.movement];
+    state.paintRatios = parsePaintRatios(paintRatioRaw);
+    state.endedProjects = parseEndedProjects(endedProjectsRaw);
     state.errors = state.unified.filter((x) => !x.isValid).length;
 
     populateFilters();
@@ -1001,6 +1653,10 @@ function registerEvents() {
   Object.entries(MATERIAL_NAMES).forEach(([code, name]) => stockGroupSelect.add(new Option(`${code} · ${name}`, code)));
   stockGroupSelect.addEventListener("change", () => selectStockGroup(stockGroupSelect.value));
   byId("closeStockDetails").addEventListener("click", () => selectStockGroup(""));
+  byId("closeProjectDetails")?.addEventListener("click", () => {
+    selectedConsumptionProject = "";
+    renderConsumption(applyFilters());
+  });
   ["fromDate", "toDate", "businessGroupFilter", "groupFilter", "searchFilter"].forEach((id) => {
     byId(id).addEventListener("input", renderAll);
   });
@@ -1011,6 +1667,17 @@ function registerEvents() {
     byId(id).addEventListener("change", renderAll);
   });
   byId("projectReportSearch").addEventListener("input", () => renderConsumption(applyFilters()));
+  byId("dailyReportDate")?.addEventListener("change", renderDailyReport);
+  byId("dailyGroupFilter")?.addEventListener("change", renderDailyReport);
+  byId("btnDailyToday")?.addEventListener("click", () => {
+    byId("dailyReportDate").value = dateInputValue(new Date());
+    renderDailyReport();
+  });
+  byId("btnDailyLatest")?.addEventListener("click", () => {
+    byId("dailyReportDate").value = getLatestInboundDateStr();
+    renderDailyReport();
+  });
+  byId("btnDailyPrint")?.addEventListener("click", () => window.print());
   document.querySelectorAll("[data-pagination]").forEach((pagination) => {
     pagination.querySelectorAll("button").forEach((button) => {
       button.addEventListener("click", () => {
