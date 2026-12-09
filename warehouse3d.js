@@ -65,6 +65,7 @@
   let visible = false;
   let rafId = 0;
   let clock = null;
+  const isMobile = window.matchMedia("(pointer: coarse)").matches || window.innerWidth <= 820;
 
   let container, canvasWrap, tooltipEl, inspectorEl, inspectorBodyEl, inspectorTitleEl, inspectorZoneEl;
   let scene, camera, renderer;
@@ -360,7 +361,7 @@
     });
 
     // Ambient floating dust motes catching light
-    const dustCount = 260;
+    const dustCount = isMobile ? 70 : 260;
     const positions = new Float32Array(dustCount * 3);
     for (let i = 0; i < dustCount; i++) {
       positions[i * 3] = (Math.random() - 0.5) * 40;
@@ -386,18 +387,20 @@
     scene.add(hemi);
 
     // Hero directional light casting crisp soft shadows
-    const dir = new THREE.DirectionalLight(0xfff4e6, 1.35);
+    const dir = new THREE.DirectionalLight(0xfff4e6, isMobile ? 1.5 : 1.35);
     dir.position.set(16, 28, 18);
-    dir.castShadow = true;
-    dir.shadow.mapSize.width = 2048;
-    dir.shadow.mapSize.height = 2048;
-    dir.shadow.camera.near = 4;
-    dir.shadow.camera.far = 75;
-    dir.shadow.camera.left = -24;
-    dir.shadow.camera.right = 24;
-    dir.shadow.camera.top = 24;
-    dir.shadow.camera.bottom = -24;
-    dir.shadow.bias = -0.0005;
+    if (!isMobile) {
+      dir.castShadow = true;
+      dir.shadow.mapSize.width = 2048;
+      dir.shadow.mapSize.height = 2048;
+      dir.shadow.camera.near = 4;
+      dir.shadow.camera.far = 75;
+      dir.shadow.camera.left = -24;
+      dir.shadow.camera.right = 24;
+      dir.shadow.camera.top = 24;
+      dir.shadow.camera.bottom = -24;
+      dir.shadow.bias = -0.0005;
+    }
     scene.add(dir);
 
     // Zone accent point lights for AAA dramatic color grading
@@ -513,12 +516,13 @@
     });
 
     // Determine how many visual units to stack (between 2 and 18) based on live stock
-    const fillCount = stat.skuCount === 0 ? 0 : Math.max(2, Math.min(18, Math.round(2 + ratio * 16)));
+    const fillCount = stat.skuCount === 0 ? 0 : Math.max(2, Math.min(isMobile ? 12 : 18, Math.round(2 + ratio * (isMobile ? 10 : 16))));
+    const seg = isMobile ? 10 : 20;
 
     if (layout.zone === "Sơn") {
       // Metallic Paint Drums (thùng phuy)
-      const drumGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.28, 20);
-      const rimGeo = new THREE.TorusGeometry(0.42, 0.035, 8, 20);
+      const drumGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.28, seg);
+      const rimGeo = isMobile ? null : new THREE.TorusGeometry(0.42, 0.035, 8, seg);
       const cols = 6;
       for (let i = 0; i < fillCount; i++) {
         const tier = Math.floor(i / cols);
@@ -529,19 +533,21 @@
 
         const drum = new THREE.Mesh(drumGeo, cargoMat);
         drum.position.set(cx, cy, cz);
-        drum.castShadow = !isXray;
-        drum.receiveShadow = !isXray;
+        drum.castShadow = !isXray && !isMobile;
+        drum.receiveShadow = !isXray && !isMobile;
         bayGroup.add(drum);
 
-        const rim = new THREE.Mesh(rimGeo, metalTrimMat);
-        rim.rotation.x = Math.PI / 2;
-        rim.position.set(cx, cy + 0.62, cz);
-        bayGroup.add(rim);
+        if (rimGeo) {
+          const rim = new THREE.Mesh(rimGeo, metalTrimMat);
+          rim.rotation.x = Math.PI / 2;
+          rim.position.set(cx, cy + 0.62, cz);
+          bayGroup.add(rim);
+        }
       }
     } else if (layout.zone === "VLH") {
       // Industrial Welding Crates & Wire Spools
       const crateGeo = new THREE.BoxGeometry(1.18, 1.05, 1.18);
-      const spoolGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.32, 18);
+      const spoolGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.32, seg);
       const cols = 6;
       for (let i = 0; i < fillCount; i++) {
         const tier = Math.floor(i / cols);
@@ -554,7 +560,7 @@
           // Welding wire spools
           const spool = new THREE.Mesh(spoolGeo, cargoMat);
           spool.position.set(cx, cy, cz);
-          spool.castShadow = !isXray;
+          spool.castShadow = !isXray && !isMobile;
           bayGroup.add(spool);
           const spool2 = new THREE.Mesh(spoolGeo, metalTrimMat);
           spool2.position.set(cx, cy + 0.34, cz);
@@ -562,19 +568,19 @@
         } else {
           const crate = new THREE.Mesh(crateGeo, cargoMat);
           crate.position.set(cx, cy, cz);
-          crate.castShadow = !isXray;
-          crate.receiveShadow = !isXray;
+          crate.castShadow = !isXray && !isMobile;
+          crate.receiveShadow = !isXray && !isMobile;
           bayGroup.add(crate);
         }
       }
     } else if (layout.code === "11011") {
       // High-pressure Gas Cylinders in steel safety bay
-      const bodyGeo = new THREE.CylinderGeometry(0.26, 0.26, 1.75, 16);
-      const domeGeo = new THREE.SphereGeometry(0.26, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-      const valveGeo = new THREE.CylinderGeometry(0.07, 0.09, 0.22, 10);
+      const bodyGeo = new THREE.CylinderGeometry(0.26, 0.26, 1.75, seg);
+      const domeGeo = new THREE.SphereGeometry(0.26, seg, isMobile ? 6 : 10, 0, Math.PI * 2, 0, Math.PI / 2);
+      const valveGeo = new THREE.CylinderGeometry(0.07, 0.09, 0.22, 8);
       const brassMat = new THREE.MeshStandardMaterial({ color: 0xe6b64c, metalness: 0.9, roughness: 0.25 });
 
-      const count = Math.min(20, fillCount + 2);
+      const count = Math.min(isMobile ? 12 : 20, fillCount + 2);
       for (let i = 0; i < count; i++) {
         const row = Math.floor(i / 5);
         const col = i % 5;
@@ -584,7 +590,7 @@
 
         const cyl = new THREE.Mesh(bodyGeo, cargoMat);
         cyl.position.set(cx, cy, cz);
-        cyl.castShadow = !isXray;
+        cyl.castShadow = !isXray && !isMobile;
         bayGroup.add(cyl);
 
         const dome = new THREE.Mesh(domeGeo, cargoMat);
@@ -598,18 +604,18 @@
     } else {
       // 23000 - Horizontal Industrial Fuel Tanks on steel cradles
       const tankCount = Math.max(1, Math.min(3, Math.ceil(ratio * 3)));
-      const tankGeo = new THREE.CylinderGeometry(0.95, 0.95, 5.2, 24);
+      const tankGeo = new THREE.CylinderGeometry(0.95, 0.95, 5.2, isMobile ? 14 : 24);
       for (let i = 0; i < tankCount; i++) {
         const tank = new THREE.Mesh(tankGeo, cargoMat);
         tank.rotation.z = Math.PI / 2;
         tank.position.set(0, 1.45 + (i === 2 ? 2.1 : 0), i === 2 ? 0 : (i === 0 ? -0.95 : 0.95));
-        tank.castShadow = !isXray;
-        tank.receiveShadow = !isXray;
+        tank.castShadow = !isXray && !isMobile;
+        tank.receiveShadow = !isXray && !isMobile;
         bayGroup.add(tank);
 
         // Glowing fuel gauge ring
         const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(0.97, 0.05, 8, 24),
+          new THREE.TorusGeometry(0.97, 0.05, 8, isMobile ? 14 : 24),
           new THREE.MeshBasicMaterial({ color: 0x7ef2ff })
         );
         ring.rotation.y = Math.PI / 2;
@@ -951,22 +957,57 @@
 
   function setupPointerInteraction() {
     const dom = renderer.domElement;
+    dom.style.touchAction = "none";
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    const activePointers = new Map();
+    let lastPinchDist = 0;
+    let lastPinchMidX = 0;
+    let lastPinchMidY = 0;
+    let hadMultiTouch = false;
+
+    const getPinchMetrics = () => {
+      const pts = [...activePointers.values()];
+      const dx = pts[1].x - pts[0].x;
+      const dy = pts[1].y - pts[0].y;
+      return {
+        dist: Math.hypot(dx, dy),
+        midX: (pts[0].x + pts[1].x) / 2,
+        midY: (pts[0].y + pts[1].y) / 2
+      };
+    };
 
     dom.addEventListener("pointerdown", (e) => {
-      camState.dragging = e.button === 0;
-      camState.panning = e.button === 2 || e.shiftKey;
-      camState.lastX = e.clientX;
-      camState.lastY = e.clientY;
-      camState.pointerDownX = e.clientX;
-      camState.pointerDownY = e.clientY;
+      try { dom.setPointerCapture(e.pointerId); } catch {}
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       autoTour = false;
       syncTourButton();
+
+      if (activePointers.size === 1) {
+        hadMultiTouch = false;
+        camState.dragging = e.pointerType === "touch" || e.button === 0;
+        camState.panning = e.pointerType !== "touch" && (e.button === 2 || e.shiftKey);
+        camState.lastX = e.clientX;
+        camState.lastY = e.clientY;
+        camState.pointerDownX = e.clientX;
+        camState.pointerDownY = e.clientY;
+      } else if (activePointers.size === 2) {
+        hadMultiTouch = true;
+        camState.dragging = false;
+        camState.panning = false;
+        const m = getPinchMetrics();
+        lastPinchDist = m.dist;
+        lastPinchMidX = m.midX;
+        lastPinchMidY = m.midY;
+      }
     });
 
-    window.addEventListener("pointerup", (e) => {
-      if (camState.dragging && Math.hypot(e.clientX - camState.pointerDownX, e.clientY - camState.pointerDownY) < 6) {
+    const endPointer = (e, allowTap) => {
+      const wasSingle = activePointers.size === 1 && !hadMultiTouch;
+      activePointers.delete(e.pointerId);
+
+      if (allowTap && wasSingle && camState.dragging &&
+          Math.hypot(e.clientX - camState.pointerDownX, e.clientY - camState.pointerDownY) < 10) {
         const rect = dom.getBoundingClientRect();
         if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
           pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -985,12 +1026,46 @@
           }
         }
       }
-      camState.dragging = false;
-      camState.panning = false;
-    });
+
+      if (activePointers.size === 1) {
+        const remaining = [...activePointers.values()][0];
+        camState.lastX = remaining.x;
+        camState.lastY = remaining.y;
+        camState.dragging = true;
+        camState.panning = false;
+      } else if (activePointers.size === 0) {
+        camState.dragging = false;
+        camState.panning = false;
+        hadMultiTouch = false;
+      }
+    };
+
+    dom.addEventListener("pointerup", (e) => endPointer(e, true));
+    dom.addEventListener("pointercancel", (e) => endPointer(e, false));
 
     dom.addEventListener("pointermove", (e) => {
-      const rect = dom.getBoundingClientRect();
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // 2-finger pinch zoom & pan on mobile
+      if (activePointers.size === 2) {
+        const m = getPinchMetrics();
+        if (lastPinchDist > 0) {
+          const deltaDist = lastPinchDist - m.dist;
+          camState.desiredSpherical.radius = Math.max(11, Math.min(54, camState.desiredSpherical.radius + deltaDist * 0.08));
+        }
+        const panDx = m.midX - lastPinchMidX;
+        const panDy = m.midY - lastPinchMidY;
+        camState.desiredTarget.x = Math.max(-18, Math.min(18, camState.desiredTarget.x - panDx * 0.035));
+        camState.desiredTarget.z = Math.max(-14, Math.min(18, camState.desiredTarget.z - panDy * 0.035));
+        lastPinchDist = m.dist;
+        lastPinchMidX = m.midX;
+        lastPinchMidY = m.midY;
+        if (tooltipEl) tooltipEl.hidden = true;
+        return;
+      }
+
       if (camState.dragging || camState.panning) {
         const dx = e.clientX - camState.lastX;
         const dy = e.clientY - camState.lastY;
@@ -1001,14 +1076,18 @@
           camState.desiredTarget.x = Math.max(-18, Math.min(18, camState.desiredTarget.x - dx * 0.04));
           camState.desiredTarget.z = Math.max(-14, Math.min(18, camState.desiredTarget.z - dy * 0.04));
         } else {
-          camState.desiredSpherical.theta -= dx * 0.0065;
-          camState.desiredSpherical.phi = Math.max(0.28, Math.min(1.42, camState.desiredSpherical.phi - dy * 0.006));
+          const sens = e.pointerType === "touch" ? 0.0085 : 0.0065;
+          camState.desiredSpherical.theta -= dx * sens;
+          camState.desiredSpherical.phi = Math.max(0.28, Math.min(1.42, camState.desiredSpherical.phi - dy * (sens * 0.9)));
         }
-        tooltipEl.hidden = true;
+        if (tooltipEl) tooltipEl.hidden = true;
         return;
       }
 
-      // Hover raycast
+      // Skip hover raycast on touch devices for smooth FPS
+      if (e.pointerType === "touch" || isMobile) return;
+
+      const rect = dom.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
@@ -1178,10 +1257,12 @@
     camera = new THREE.PerspectiveCamera(44, w / h, 0.3, 180);
 
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.2 : 2));
     renderer.setSize(w, h, false);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = !isMobile;
+    if (!isMobile) {
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
     renderer.outputEncoding = THREE.sRGBEncoding;
