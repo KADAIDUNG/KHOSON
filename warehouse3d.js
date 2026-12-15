@@ -91,6 +91,46 @@
   let selectedCode = "";
   let hoveredCode = "";
 
+  const ASSIGN_STORAGE_KEY = "khoson_rack_assignments_v1";
+  const INDOOR_RACK_IDS = ["A", "B", "C", "D", "E"];
+  let rackAssignments = {};
+  let assignableStockList = [];
+
+  function loadRackAssignments() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(ASSIGN_STORAGE_KEY) || "{}");
+      if (saved && typeof saved === "object") rackAssignments = saved;
+    } catch {
+      rackAssignments = {};
+    }
+  }
+
+  function saveRackAssignments() {
+    try {
+      localStorage.setItem(ASSIGN_STORAGE_KEY, JSON.stringify(rackAssignments));
+    } catch {}
+  }
+
+  function defaultBayForRow(code, bKey) {
+    if (code === "11012") {
+      if (bKey === "HYD") return "A";
+      if (bKey === "KUT") return "B";
+      return "D";
+    }
+    if (code === "11013") {
+      return (bKey === "KIT" || bKey === "OTHER") ? "E" : "C";
+    }
+    if (code === "11011") return "KHI";
+    if (code === "23000") return "NL";
+    return "";
+  }
+
+  function assignKeyForRow(material, bKey) {
+    return `${String(material || "").trim()}||${bKey}`;
+  }
+
+  loadRackAssignments();
+
   const VLH_BRANDS = {
     HYD: { code: "HYD", name: "Hyundai", bg: "#174a8c", stripe: "#56a8ff", text: "#ffffff", accent: "#6eb8ff" },
     KUT: { code: "KUT", name: "Kuang Tai", bg: "#b86b11", stripe: "#ffd166", text: "#ffffff", accent: "#ffd166" },
@@ -1087,24 +1127,38 @@
     });
 
     const stockRows = (data.filtered || []).filter((x) => x.type === "Tồn kho");
+    const assignMap = new Map();
     for (const row of stockRows) {
       const code = getGroupCode(row.group);
       const bKey = detectVlhBrand(row.batch);
+      const isIndoorVlh = code === "11012" || code === "11013";
+      const aKey = assignKeyForRow(row.material, bKey);
       let bayId = "";
-      // Kho trong nhà chỉ phân bổ Dây hàn (11012) & Thuốc hàn (11013); bên ngoài là Khí (11011, 23000)
-      if (code === "11012") {
-        if (bKey === "HYD") bayId = "A";
-        else if (bKey === "KUT") bayId = "B";
-        else bayId = "D";
-      } else if (code === "11013") {
-        bayId = (bKey === "KIT" || bKey === "OTHER") ? "E" : "C";
-      } else if (code === "11011") {
-        bayId = "KHI";
-      } else if (code === "23000") {
-        bayId = "NL";
+      if (isIndoorVlh) {
+        const custom = rackAssignments[aKey];
+        bayId = INDOOR_RACK_IDS.includes(custom) ? custom : defaultBayForRow(code, bKey);
+      } else {
+        bayId = defaultBayForRow(code, bKey);
       }
       const stat = bayStats.get(bayId);
       if (!stat) continue;
+
+      if (isIndoorVlh) {
+        const unit = String(row.unit || "").trim() || "Không rõ";
+        const dispQty = /^t[aấ]n$/i.test(unit) ? row.qty * 1000 : row.qty;
+        const existingA = assignMap.get(aKey) || {
+          key: aKey,
+          material: String(row.material || "").trim() || "Không có mã",
+          description: String(row.description || "").trim(),
+          code,
+          brand: bKey,
+          qtyKg: 0,
+          bayId
+        };
+        existingA.qtyKg += dispQty;
+        existingA.bayId = bayId;
+        assignMap.set(aKey, existingA);
+      }
       const unit = String(row.unit || "").trim() || "Không rõ";
       const displayUnit = /^t[aấ]n$/i.test(unit) ? "kg" : unit;
       const displayQty = /^t[aấ]n$/i.test(unit) ? row.qty * 1000 : row.qty;
@@ -1131,6 +1185,79 @@
       stat.items = [...stat.itemsMap.values()].sort((a, b) => b.qty - a.qty);
       stat.skuCount = stat.items.length;
     });
+    assignableStockList = [...assignMap.values()]
+      .filter((x) => Math.abs(x.qtyKg) > 1e-6)
+      .sort((a, b) => b.qtyKg - a.qtyKg);
+  }
+
+  function renderAssignPanel() {
+    const panel = document.getElementById("hud3dAssignPanel");
+    const listEl = document.getElementById("hud3dAssignList");
+    const summaryEl = document.getElementById("hud3dAssignSummary");
+    if (!panel || !listEl || panel.hidden) return;
+
+    const search = String(document.getElementById("hud3dAssignSearch")?.value || "")
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+    if (summaryEl) {
+      summaryEl.innerHTML = INDOOR_RACK_IDS.map((id) => {
+        const s = bayStats.get(id);
+        const kg = s?.units?.get("kg") || 0;
+        const boxes = Math.round(kg / 15);
+        return `<span>Kệ <b>${id}</b>: ${numFmt.format(boxes)} hộp</span>`;
+      }).join("");
+    }
+
+    const filtered = assignableStockList.filter((item) => {
+      if (!search) return true;
+      const bName = (VLH_BRANDS[item.brand] || VLH_BRANDS.OTHER).name;
+      const text = `${item.material} ${item.description} ${item.brand} ${bName} ke ${item.bayId}`
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      return text.includes(search);
+    });
+
+    listEl.replaceChildren();
+    if (!filtered.length) {
+      listEl.innerHTML = `<p class="hud-empty">Không tìm thấy vật tư Dây hàn / Thuốc hàn nào.</p>`;
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const item of filtered) {
+      const b = VLH_BRANDS[item.brand] || VLH_BRANDS.OTHER;
+      const boxes = Math.max(1, Math.round(item.qtyKg / 15));
+      const row = document.createElement("div");
+      row.className = "hud3d-assign-row";
+      row.style.borderLeft = `3px solid ${b.accent}`;
+
+      const info = document.createElement("div");
+      info.className = "hud3d-assign-info";
+      info.innerHTML = `
+        <strong>${escapeHtml(item.material)} · ${b.name} (${b.code})</strong>
+        <small>${escapeHtml(item.description || "—")} · ${numFmt.format(item.qtyKg)} kg (~${numFmt.format(boxes)} hộp)</small>
+      `;
+
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", `Chọn kệ cho ${item.material}`);
+      INDOOR_RACK_IDS.forEach((id) => {
+        const opt = new Option(`Kệ ${id}`, id);
+        if (id === item.bayId) opt.selected = true;
+        select.add(opt);
+      });
+      select.addEventListener("change", () => {
+        rackAssignments[item.key] = select.value;
+        saveRackAssignments();
+        computeBayStats(latestData);
+        rebuildDynamicScene();
+        updateTelemetryBar();
+        if (selectedCode) updateInspector(selectedCode);
+        renderAssignPanel();
+      });
+
+      row.append(info, select);
+      frag.appendChild(row);
+    }
+    listEl.appendChild(frag);
   }
 
   function flyTo(posArr, targetArr) {
@@ -1409,6 +1536,31 @@
       });
     });
 
+    const assignBtn = document.getElementById("btn3dAssign");
+    const assignPanel = document.getElementById("hud3dAssignPanel");
+    if (assignBtn && assignPanel) {
+      assignBtn.addEventListener("click", () => {
+        const willShow = assignPanel.hidden;
+        assignPanel.hidden = !willShow;
+        assignBtn.classList.toggle("is-active", willShow);
+        if (willShow) renderAssignPanel();
+      });
+    }
+    document.getElementById("btn3dCloseAssign")?.addEventListener("click", () => {
+      if (assignPanel) assignPanel.hidden = true;
+      assignBtn?.classList.remove("is-active");
+    });
+    document.getElementById("hud3dAssignSearch")?.addEventListener("input", renderAssignPanel);
+    document.getElementById("btn3dResetAssign")?.addEventListener("click", () => {
+      rackAssignments = {};
+      saveRackAssignments();
+      computeBayStats(latestData);
+      rebuildDynamicScene();
+      updateTelemetryBar();
+      if (selectedCode) updateInspector(selectedCode);
+      renderAssignPanel();
+    });
+
     document.getElementById("btn3dAutoTour")?.addEventListener("click", () => {
       autoTour = !autoTour;
       syncTourButton();
@@ -1548,6 +1700,7 @@
         rebuildDynamicScene();
         updateTelemetryBar();
         if (selectedCode) updateInspector(selectedCode);
+        renderAssignPanel();
       }
     },
     setVisible(isVisible) {
