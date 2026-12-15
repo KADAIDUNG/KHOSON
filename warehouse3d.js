@@ -710,7 +710,7 @@
     });
   }
 
-  function buildRackFrame(width, height, depth, accentColor, isXray) {
+  function buildRackFrame(width, height, depth, accentColor, isXray, bayCols = 1) {
     const group = new THREE.Group();
     const frameMat = new THREE.MeshStandardMaterial({
       color: isXray ? accentColor : 0x2d3e45,
@@ -723,26 +723,29 @@
       wireframe: isXray
     });
 
-    const postGeo = new THREE.BoxGeometry(0.15, height, 0.15);
-    [-width / 2, width / 2].forEach((px) => {
-      [-depth / 2, depth / 2].forEach((pz) => {
+    // Vertical posts dividing rack into bayCols compartments along Z (3 cols x 3 tiers = 9 cells for A, B, C)
+    const postGeo = new THREE.BoxGeometry(0.14, height, 0.14);
+    for (let c = 0; c <= bayCols; c++) {
+      const pz = -depth / 2 + (c / bayCols) * depth;
+      [-width / 2, width / 2].forEach((px) => {
         const post = new THREE.Mesh(postGeo, frameMat);
         post.position.set(px, height / 2, pz);
         post.castShadow = !isXray && !isMobile;
         group.add(post);
       });
-    });
+    }
 
     const beamMat = new THREE.MeshStandardMaterial({
       color: accentColor,
       emissive: accentColor,
-      emissiveIntensity: isXray ? 0.65 : 0.2,
+      emissiveIntensity: isXray ? 0.65 : 0.22,
       roughness: 0.38,
       metalness: 0.65
     });
-    [0.25, 1.85, 3.45].forEach((y) => {
+    const tierYs = [0.22, 1.72, 3.22];
+    tierYs.forEach((y) => {
       const deck = new THREE.Mesh(
-        new THREE.BoxGeometry(width - 0.1, 0.08, depth - 0.1),
+        new THREE.BoxGeometry(width - 0.1, 0.08, depth - 0.08),
         new THREE.MeshStandardMaterial({
           color: 0x1c262b,
           roughness: 0.7,
@@ -754,9 +757,12 @@
       deck.position.set(0, y, 0);
       group.add(deck);
 
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.08, 0.09, 0.09), beamMat);
-      trim.position.set(0, y, depth / 2);
-      group.add(trim);
+      // Front & back orange/accent steel rack beams
+      [-width / 2, width / 2].forEach((px) => {
+        const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, depth + 0.06), beamMat);
+        sideBeam.position.set(px, y, 0);
+        group.add(sideBeam);
+      });
     });
 
     return group;
@@ -840,47 +846,98 @@
         }
       }
     } else {
-      // VLH branded cartons (HYD = Hyundai, KUT = Kuang Tai, KIT = Kim Tuyền) along vertical racks
-      const isSpool = layout.codes.includes("11012");
-      const typeLabel = layout.id === "A" ? "DÂY & THUỐC HÀN" : (layout.id === "B" ? "QUE HÀN" : "VẬT TƯ");
-      const itemGeo = new THREE.BoxGeometry(1.18, 0.98, 1.18);
-      const slotsPerTier = layout.d > 8 ? 6 : 4;
+      // KỆ A, B, C: 3 tầng × 3 cột = 9 ô; mỗi ô chứa tối đa 120 hộp (6 ngang × 4 rộng × 5 cao)
+      // Dùng THREE.InstancedMesh để vẽ hàng nghìn hộp mượt 60 FPS kể cả trên điện thoại
+      const COLS = 3;
+      const TIERS = 3;
+      const BOX_ALONG_Z = 6; // ngang 6 hộp
+      const BOX_ALONG_X = 4; // rộng 4 hộp
+      const BOX_ALONG_Y = 5; // cao 5 hộp
+      const BOXES_PER_CELL = BOX_ALONG_Z * BOX_ALONG_X * BOX_ALONG_Y; // 120 hộp/ô
+      const MAX_BOXES = COLS * TIERS * BOXES_PER_CELL; // 1.080 hộp/kệ
 
-      // Build brand slot assignment proportional to live stock per brand
-      const brandSlots = [];
+      // Quy đổi tồn kho sang số hộp (ước tính 15 kg/hộp cho VLH, hoặc tỷ lệ nếu đơn vị khác)
+      const kgTotal = stat.units.get("kg") || 0;
+      let totalBoxes = 0;
+      if (kgTotal > 0) {
+        totalBoxes = Math.min(MAX_BOXES, Math.max(1, Math.round(kgTotal / 15)));
+      } else if (stat.totalQty > 0) {
+        totalBoxes = Math.min(MAX_BOXES, Math.max(24, Math.round(ratio * MAX_BOXES)));
+      }
+      stat.boxCount = totalBoxes;
+      stat.maxBoxes = MAX_BOXES;
+
+      if (totalBoxes <= 0) return;
+
+      const cellLen = layout.d / COLS;
+      const usableZ = cellLen - 0.26;
+      const usableX = layout.w - 0.34;
+      const usableY = 1.32; // chiều cao xếp 5 hộp trong 1 tầng 1.5m
+
+      const stepZ = usableZ / BOX_ALONG_Z;
+      const stepX = usableX / BOX_ALONG_X;
+      const stepY = usableY / BOX_ALONG_Y;
+
+      const boxGeo = new THREE.BoxGeometry(stepX * 0.90, stepY * 0.92, stepZ * 0.90);
+      const tierBaseYs = [0.26, 1.76, 3.26];
+      const typeLabel = layout.id === "A" ? "DÂY & THUỐC HÀN" : (layout.id === "B" ? "QUE HÀN" : "VẬT TƯ");
+
+      // Phân bổ số hộp theo từng hãng (HYD, KUT, KIT)
+      const brandBuckets = new Map();
+      const brandOrder = [];
       if (layout.zone === "VLH" && stat.brands && stat.brands.size > 0) {
         const sortedBrands = [...stat.brands.entries()].sort((a, b) => b[1] - a[1]);
         const brandTotal = sortedBrands.reduce((s, [, q]) => s + q, 0) || 1;
-        for (const [bKey, q] of sortedBrands) {
-          const count = Math.max(1, Math.round((q / brandTotal) * fillCount));
-          for (let k = 0; k < count && brandSlots.length < fillCount; k++) brandSlots.push(bKey);
-        }
-        while (brandSlots.length < fillCount) brandSlots.push(sortedBrands[0][0]);
+        let assigned = 0;
+        sortedBrands.forEach(([bKey, q], idx) => {
+          const n = idx === sortedBrands.length - 1
+            ? Math.max(0, totalBoxes - assigned)
+            : Math.round((q / brandTotal) * totalBoxes);
+          assigned += n;
+          for (let k = 0; k < n; k++) brandOrder.push(bKey);
+        });
+      } else {
+        for (let k = 0; k < totalBoxes; k++) brandOrder.push("__DEFAULT__");
       }
 
-      const brandModelKey = { HYD: "weldingHyd", KUT: "weldingKut", KIT: "weldingKit" };
-      for (let i = 0; i < fillCount; i++) {
-        const tier = Math.floor(i / slotsPerTier);
-        const slot = i % slotsPerTier;
-        const span = layout.d - 1.5;
-        const cz = -span / 2 + (slotsPerTier > 1 ? (slot / (slotsPerTier - 1)) * span : 0);
-        const bKey = brandSlots[i];
-        const customBrand = (!isXray && bKey && brandModelKey[bKey]) ? cloneModel(brandModelKey[bKey]) : null;
-        const customFallback = !isXray ? cloneModel(isSpool ? "weldingSpool" : "weldingCrate") : null;
-        if (customBrand) {
-          customBrand.position.set(0, 0.3 + tier * 1.6, cz);
-          bayGroup.add(customBrand);
-        } else if (customFallback && layout.zone !== "VLH") {
-          customFallback.position.set(0, 0.3 + tier * 1.6, cz);
-          bayGroup.add(customFallback);
-        } else {
-          const mat = (!isXray && bKey) ? getBrandBoxMaterial(bKey, typeLabel) : cargoMat;
-          const mesh = new THREE.Mesh(itemGeo, mat);
-          mesh.position.set(0, 0.78 + tier * 1.6, cz);
-          mesh.castShadow = !isXray && !isMobile;
-          bayGroup.add(mesh);
-        }
+      // Tính tọa độ từng hộp: lấp đầy từng ô (tầng dưới lên trên, trong mỗi ô xếp đáy 6×4 trước rồi chồng 5 lớp)
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < totalBoxes; i++) {
+        const cellIdx = Math.floor(i / BOXES_PER_CELL);
+        const inCell = i % BOXES_PER_CELL;
+        const tier = Math.floor(cellIdx / COLS);
+        const col = cellIdx % COLS;
+        if (tier >= TIERS) break;
+
+        const layerY = Math.floor(inCell / (BOX_ALONG_Z * BOX_ALONG_X));
+        const inLayer = inCell % (BOX_ALONG_Z * BOX_ALONG_X);
+        const ix = Math.floor(inLayer / BOX_ALONG_Z);
+        const iz = inLayer % BOX_ALONG_Z;
+
+        const cellStartZ = -layout.d / 2 + col * cellLen + 0.13;
+        const pz = cellStartZ + (iz + 0.5) * stepZ;
+        const px = -usableX / 2 + (ix + 0.5) * stepX;
+        const py = tierBaseYs[tier] + (layerY + 0.5) * stepY;
+
+        dummy.position.set(px, py, pz);
+        dummy.updateMatrix();
+
+        const bKey = brandOrder[i] || "__DEFAULT__";
+        if (!brandBuckets.has(bKey)) brandBuckets.set(bKey, []);
+        brandBuckets.get(bKey).push(dummy.matrix.clone());
       }
+
+      brandBuckets.forEach((matrices, bKey) => {
+        const mat = (!isXray && bKey !== "__DEFAULT__")
+          ? getBrandBoxMaterial(bKey, typeLabel)
+          : cargoMat;
+        const inst = new THREE.InstancedMesh(boxGeo, mat, matrices.length);
+        matrices.forEach((m, idx) => inst.setMatrixAt(idx, m));
+        inst.instanceMatrix.needsUpdate = true;
+        inst.castShadow = !isXray && !isMobile;
+        inst.receiveShadow = !isXray && !isMobile;
+        bayGroup.add(inst);
+      });
     }
   }
 
@@ -914,7 +971,8 @@
       const height = layout.zone === "Khí" ? 3.2 : 4.7;
 
       if (layout.zone !== "Khí") {
-        bayGroup.add(buildRackFrame(layout.w, height, layout.d, zoneCfg.color, xrayMode));
+        const bayCols = ["A", "B", "C"].includes(layout.id) ? 3 : 1;
+        bayGroup.add(buildRackFrame(layout.w, height, layout.d, zoneCfg.color, xrayMode, bayCols));
       } else {
         const pad = new THREE.Mesh(
           new THREE.BoxGeometry(layout.w + 0.5, 0.2, layout.d + 0.5),
@@ -1095,8 +1153,18 @@
            }).join("")}</div>`
       : "";
 
+    const capacitySection = stat.maxBoxes
+      ? `<div class="hud-section-label">SỨC CHỨA KỆ (3 TẦNG · 9 Ô · 120 HỘP/Ô)</div>
+         <div class="hud-chips">
+           <span class="hud-chip"><strong>${numFmt.format(stat.boxCount || 0)}</strong> / ${numFmt.format(stat.maxBoxes)} hộp</span>
+           <span class="hud-chip">Đầy <strong>${Math.round(((stat.boxCount || 0) / stat.maxBoxes) * 100)}%</strong></span>
+           <span class="hud-chip">6 ngang × 4 rộng × 5 cao</span>
+         </div>`
+      : "";
+
     inspectorBodyEl.innerHTML = `
       <div class="hud-chips">${unitBadges}</div>
+      ${capacitySection}
       ${brandSection}
       <div class="hud-section-label">TOP VẬT TƯ TỒN KHO (${stat.skuCount} mã)</div>
       <div class="hud-item-list">${topRows}</div>
