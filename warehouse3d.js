@@ -40,25 +40,19 @@
     "23000": "Nhiên liệu"
   };
 
-  // Bố cục đúng theo bản vẽ mặt bằng tầng trệt
-  // Trục X: -12 (Vách sau) -> +2.2 (Vách ngăn cửa trượt) -> +11.5 (Mặt tiền) -> +17 (Sân Khí)
-  // Trục Z: -15 (Phía trên / Cửa phải) -> +15 (Phía dưới / Cửa trái)
+  // Bố cục đúng theo bản vẽ mặt bằng tầng trệt với mã kệ A, B, C, D, E:
+  // - 2 kệ trong sát vách sau: KỆ A (bên phải / trên) & KỆ B (bên trái / dưới)
+  // - Đối diện giữa nhà: KỆ C
+  // - 2 kệ ngang hai bên: KỆ D (bên phải / phía Cửa Phải) & KỆ E (bên trái / phía Cửa Trái)
+  // - Bên hông tường (Z > +15.2): Kho Khí & Nhiên liệu
   const BAY_LAYOUT = [
-    // Dãy kệ VLH dài sát vách sau (X = -10.2)
-    { code: "11013", zone: "VLH", x: -10.2, z: -7.2, w: 2.8, d: 6.2, rotY: 0, rackType: "vlh", slotLabel: "Kệ VLH sát vách · Bắc" },
-    { code: "11012", zone: "VLH", x: -10.2, z: 0.0, w: 2.8, d: 6.6, rotY: 0, rackType: "vlh", slotLabel: "Kệ VLH sát vách · Giữa" },
-    { code: "11010", zone: "VLH", x: -10.2, z: 7.2, w: 2.8, d: 6.2, rotY: 0, rackType: "vlh", slotLabel: "Kệ VLH sát vách · Nam" },
-
-    // Kệ ngang trên (gần góc hàng lỗi) & Kệ ngang dưới (gần máy hút ẩm)
-    { code: "11000", zone: "Sơn", x: -3.6, z: -13.4, w: 8.6, d: 2.4, rotY: 0, rackType: "son", slotLabel: "Kệ ngang trên" },
-    { code: "11001", zone: "Sơn", x: -3.6, z: 13.4, w: 8.6, d: 2.4, rotY: 0, rackType: "son", slotLabel: "Kệ ngang dưới" },
-
-    // Kệ đứng giữa nhà (giữa 2 cửa trượt ngang)
-    { code: "11020", zone: "Sơn", x: 0.2, z: 0.0, w: 2.8, d: 10.6, rotY: 0, rackType: "vlh_center", slotLabel: "Kệ giữa nhà" },
-
-    // Khu Khí & Nhiên liệu bên hông tường phía Bàn làm việc / Máy hút ẩm (Z > +15.2)
-    { code: "11011", zone: "Khí", x: -5.2, z: 20.2, w: 8.6, d: 5.2, rotY: 0, rackType: "gas", slotLabel: "Kho Khí công nghiệp" },
-    { code: "23000", zone: "Khí", x: 5.4, z: 20.2, w: 7.4, d: 5.2, rotY: 0, rackType: "fuel", slotLabel: "Khu Nhiên liệu" }
+    { id: "A", codes: ["11013", "11012"], zone: "VLH", x: -10.2, z: -5.2, w: 2.8, d: 9.8, rackType: "vlh", slotLabel: "KỆ A · Sát vách sau (phải)", displayName: "Thuốc hàn & Dây hàn" },
+    { id: "B", codes: ["11010"], zone: "VLH", x: -10.2, z: 5.2, w: 2.8, d: 9.8, rackType: "vlh", slotLabel: "KỆ B · Sát vách sau (trái)", displayName: "Que hàn" },
+    { id: "C", codes: ["11020"], zone: "Sơn", x: 0.2, z: 0.0, w: 2.8, d: 10.6, rackType: "vlh_center", slotLabel: "KỆ C · Đối diện giữa nhà", displayName: "Hóa chất làm sạch" },
+    { id: "D", codes: ["11000"], zone: "Sơn", x: -3.6, z: -13.4, w: 8.6, d: 2.4, rackType: "son", slotLabel: "KỆ D · Kệ ngang bên phải", displayName: "Sơn" },
+    { id: "E", codes: ["11001"], zone: "Sơn", x: -3.6, z: 13.4, w: 8.6, d: 2.4, rackType: "son", slotLabel: "KỆ E · Kệ ngang bên trái", displayName: "Dung môi, hóa chất" },
+    { id: "KHI", codes: ["11011"], zone: "Khí", x: -5.2, z: 20.2, w: 8.6, d: 5.2, rackType: "gas", slotLabel: "KHO KHÍ · Công nghiệp", displayName: "Khí công nghiệp" },
+    { id: "NL", codes: ["23000"], zone: "Khí", x: 5.4, z: 20.2, w: 7.4, d: 5.2, rackType: "fuel", slotLabel: "KHO KHÍ · Nhiên liệu", displayName: "Nhiên liệu" }
   ];
 
   const CAMERA_PRESETS = {
@@ -847,8 +841,8 @@
       }
     } else {
       // VLH branded cartons (HYD = Hyundai, KUT = Kuang Tai, KIT = Kim Tuyền) along vertical racks
-      const isSpool = layout.code === "11012";
-      const typeLabel = layout.code === "11012" ? "DÂY HÀN" : (layout.code === "11013" ? "THUỐC HÀN" : (layout.code === "11010" ? "QUE HÀN" : "VẬT TƯ"));
+      const isSpool = layout.codes.includes("11012");
+      const typeLabel = layout.id === "A" ? "DÂY & THUỐC HÀN" : (layout.id === "B" ? "QUE HÀN" : "VẬT TƯ");
       const itemGeo = new THREE.BoxGeometry(1.18, 0.98, 1.18);
       const slotsPerTier = layout.d > 8 ? 6 : 4;
 
@@ -902,13 +896,16 @@
     bayStats.forEach((s) => { if (s.totalQty > maxTotal) maxTotal = s.totalQty; });
 
     BAY_LAYOUT.forEach((layout) => {
-      const stat = bayStats.get(layout.code) || {
-        code: layout.code,
-        name: CODE_NAMES[layout.code] || layout.code,
+      const stat = bayStats.get(layout.id) || {
+        id: layout.id,
+        codes: layout.codes,
+        name: layout.displayName,
         zone: layout.zone,
+        slotLabel: layout.slotLabel,
         totalQty: 0,
         skuCount: 0,
         units: new Map(),
+        brands: new Map(),
         items: []
       };
       const zoneCfg = ZONE_META[layout.zone];
@@ -935,7 +932,7 @@
 
       populateBayCargo(bayGroup, layout, stat, maxTotal, xrayMode);
 
-      const isSelected = selectedCode === layout.code;
+      const isSelected = selectedCode === layout.id;
       const halo = new THREE.Mesh(
         new THREE.PlaneGeometry(layout.w + 0.8, layout.d + 0.8),
         new THREE.MeshBasicMaterial({
@@ -960,8 +957,9 @@
       const unitSummary = stat.units.size === 1
         ? `${numFmt.format([...stat.units.values()][0])} ${[...stat.units.keys()][0]}`
         : `${numFmt.format(stat.totalQty)} · ${stat.skuCount} mã`;
+      const titlePrefix = layout.id.length === 1 ? `KỆ ${layout.id}` : layout.id;
       const sprite = createSignSprite(
-        `${layout.code} · ${CODE_NAMES[layout.code]}`,
+        `${titlePrefix} · ${layout.displayName}`,
         stat.skuCount > 0 ? unitSummary : "Trống theo bộ lọc",
         zoneCfg.hex,
         isSelected
@@ -974,12 +972,12 @@
         new THREE.MeshBasicMaterial({ visible: false })
       );
       hitBox.position.y = (height + 1.0) / 2;
-      hitBox.userData = { code: layout.code, zone: layout.zone };
+      hitBox.userData = { code: layout.id, zone: layout.zone };
       bayGroup.add(hitBox);
       interactiveMeshes.push(hitBox);
 
       dynamicGroup.add(bayGroup);
-      bayObjects.set(layout.code, { group: bayGroup, halo, layout, stat });
+      bayObjects.set(layout.id, { group: bayGroup, halo, layout, stat });
     });
 
     scene.add(dynamicGroup);
@@ -988,10 +986,14 @@
 
   function computeBayStats(data) {
     bayStats.clear();
+    const codeToBayId = new Map();
     BAY_LAYOUT.forEach((b) => {
-      bayStats.set(b.code, {
-        code: b.code,
-        name: CODE_NAMES[b.code] || b.code,
+      b.codes.forEach((c) => codeToBayId.set(c, b.id));
+      bayStats.set(b.id, {
+        id: b.id,
+        code: b.id.length === 1 ? `KỆ ${b.id}` : b.id,
+        codes: b.codes,
+        name: b.displayName,
         zone: b.zone,
         slotLabel: b.slotLabel,
         totalQty: 0,
@@ -1006,7 +1008,8 @@
     const stockRows = (data.filtered || []).filter((x) => x.type === "Tồn kho");
     for (const row of stockRows) {
       const code = getGroupCode(row.group);
-      const stat = bayStats.get(code);
+      const bayId = codeToBayId.get(code);
+      const stat = bayStats.get(bayId);
       if (!stat) continue;
       const unit = String(row.unit || "").trim() || "Không rõ";
       const displayUnit = /^t[aấ]n$/i.test(unit) ? "kg" : unit;
@@ -1064,7 +1067,7 @@
     }
     const stat = bayStats.get(selectedCode);
     const zoneCfg = ZONE_META[stat.zone];
-    inspectorZoneEl.textContent = `${stat.slotLabel || zoneCfg.label} · MÃ ${stat.code}`;
+    inspectorZoneEl.textContent = `${stat.slotLabel} · NHÓM ${(stat.codes || []).join(", ")}`;
     inspectorZoneEl.style.color = zoneCfg.hex;
     inspectorTitleEl.textContent = stat.name;
 
