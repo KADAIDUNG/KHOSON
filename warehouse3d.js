@@ -53,7 +53,7 @@
     { id: "D", codes: ["11012"], brandFilter: "OTHER", zone: "VLH", x: -3.6, z: -13.4, w: 8.6, d: 2.4, rackType: "vlh_horiz", slotLabel: "KỆ D · Kệ ngang bên phải", displayName: "Dây hàn · Kim Tuyền & khác" },
     { id: "E", codes: ["11013"], brandFilter: "EXTRA", zone: "VLH", x: -3.6, z: 13.4, w: 8.6, d: 2.4, rackType: "vlh_horiz", slotLabel: "KỆ E · Kệ ngang bên trái", displayName: "Thuốc hàn · Khu E" },
     { id: "KHI", codes: ["11011"], zone: "Khí", x: -5.2, z: 20.2, w: 8.6, d: 5.2, rackType: "gas", slotLabel: "KHO KHÍ · Công nghiệp", displayName: "Khí công nghiệp" },
-    { id: "NL", codes: ["23000"], zone: "Khí", x: 5.4, z: 20.2, w: 7.4, d: 5.2, rackType: "fuel", slotLabel: "KHO KHÍ · Nhiên liệu", displayName: "Nhiên liệu" }
+    { id: "PALLET", codes: ["11012", "11013"], zone: "VLH", x: 5.4, z: 20.2, w: 8.4, d: 5.4, rackType: "pallet", slotLabel: "KHU PALLET · Hàng chờ xếp kệ", displayName: "Pallet chờ xếp kệ" }
   ];
 
   const CAMERA_PRESETS = {
@@ -92,8 +92,9 @@
   let hoveredCode = "";
 
   const ASSIGN_STORAGE_KEY = "khoson_rack_assignments_v2";
-  const INDOOR_RACK_IDS = ["A", "B", "C", "D", "E"];
+  const INDOOR_RACK_IDS = ["A", "B", "C", "D", "E", "PALLET"];
   const CELL_OPTIONS = [
+    { group: "Chưa xếp vào kệ", items: ["PALLET"] },
     { group: "Kệ A (3 tầng · 9 ô)", items: ["A", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"] },
     { group: "Kệ B (3 tầng · 9 ô)", items: ["B", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9"] },
     { group: "Kệ C (3 tầng · 9 ô)", items: ["C", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9"] },
@@ -102,6 +103,16 @@
   const VALID_ASSIGN_TARGETS = new Set(CELL_OPTIONS.flatMap((g) => g.items));
   let rackAssignments = {};
   let assignableStockList = [];
+
+  // Quy cách trọng lượng thật: Thuốc hàn (11013) = 15 kg/hộp; Dây hàn (11012) = 25 kg/hộp
+  function kgPerBoxForCode(code) {
+    return code === "11013" ? 15 : 25;
+  }
+
+  function kgToBoxes(kg, code) {
+    if (!kg || kg <= 0) return 0;
+    return Math.max(1, Math.round(kg / kgPerBoxForCode(code)));
+  }
 
   function parseAssignTarget(target) {
     const t = String(target || "").trim().toUpperCase();
@@ -174,8 +185,7 @@
       return (bKey === "KIT" || bKey === "OTHER") ? "E" : "C";
     }
     if (code === "11011") return "KHI";
-    if (code === "23000") return "NL";
-    return "";
+    return ""; // Nhiên liệu (23000) và Sơn không bố trí ở khu kho này
   }
 
   function assignKeyForRow(material, bKey) {
@@ -743,7 +753,8 @@
       { text: "BÀN LÀM VIỆC", hex: "#b8ccd4", x: 7.2, z: 11.2, w: 4.6, h: 1.1, rotZ: 0 },
       { text: "KHU VỰC HÀNG LỖI", hex: "#ff9b54", x: -10.2, z: -13.3, w: 3.6, h: 1.0, rotZ: 0 },
       { text: "MÁY HÚT ẨM", hex: "#7fe0b0", x: -10.3, z: 11.8, w: 3.4, h: 0.9, rotZ: 0 },
-      { text: "KHO KHÍ & NHIÊN LIỆU", hex: "#68d0ee", x: 0, z: 24.1, w: 8.5, h: 1.4, rotZ: 0 }
+      { text: "KHO KHÍ", hex: "#68d0ee", x: -5.2, z: 24.1, w: 5.5, h: 1.3, rotZ: 0 },
+      { text: "PALLET CHỜ XẾP KỆ", hex: "#ffd166", x: 5.4, z: 24.1, w: 7.4, h: 1.3, rotZ: 0 }
     ];
     labels.forEach((l) => {
       const m = createFloorLabel(l.text, l.hex, l.w, l.h);
@@ -919,27 +930,80 @@
           bayGroup.add(cyl);
         }
       }
-    } else if (layout.rackType === "fuel") {
-      const tankCount = Math.max(1, Math.min(2, Math.ceil(ratio * 2)));
-      const tankGeo = new THREE.CylinderGeometry(0.9, 0.9, 5.2, isMobile ? 12 : 20);
-      for (let i = 0; i < tankCount; i++) {
-        const custom = !isXray ? cloneModel("fuelTank") : null;
-        if (custom) {
-          custom.position.set(0, 0.2, i === 0 ? -1.15 : 1.15);
-          bayGroup.add(custom);
-        } else {
-          const tank = new THREE.Mesh(tankGeo, cargoMat);
-          tank.rotation.z = Math.PI / 2;
-          tank.position.set(0, 1.2, i === 0 ? -1.15 : 1.15);
-          tank.castShadow = !isXray && !isMobile;
-          bayGroup.add(tank);
+    } else if (layout.rackType === "pallet") {
+      // KHU PALLET CHỜ XẾP KỆ (vị trí khu nhiên liệu cũ): đóng pallet gỗ xếp hộp Dây hàn (25kg) & Thuốc hàn (15kg)
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0xa47c48, roughness: 0.78, metalness: 0.08 });
+      const PALLET_COLS = 3;
+      const PALLET_ROWS = 2;
+      const BOXES_PER_PALLET = 60; // 4 × 3 × 5 hộp/pallet
+      const totalBoxes = Math.min(PALLET_COLS * PALLET_ROWS * BOXES_PER_PALLET, stat.exactBoxes || 0);
+      stat.boxCount = totalBoxes;
+      stat.maxBoxes = PALLET_COLS * PALLET_ROWS * BOXES_PER_PALLET;
+
+      // Vẽ 6 bệ pallet gỗ sẵn trong khu chờ xếp
+      const palletGeo = new THREE.BoxGeometry(2.2, 0.16, 2.0);
+      for (let pr = 0; pr < PALLET_ROWS; pr++) {
+        for (let pc = 0; pc < PALLET_COLS; pc++) {
+          const px = -2.65 + pc * 2.65;
+          const pz = -1.25 + pr * 2.5;
+          const base = new THREE.Mesh(palletGeo, woodMat);
+          base.position.set(px, 0.28, pz);
+          base.receiveShadow = !isMobile;
+          bayGroup.add(base);
         }
       }
+      if (totalBoxes <= 0) return;
+
+      // Xếp hộp theo từng hãng lên các pallet gỗ
+      const brandOrder = [];
+      for (const [bKey, count] of (stat.brandBoxes || new Map()).entries()) {
+        for (let k = 0; k < count && brandOrder.length < totalBoxes; k++) brandOrder.push(bKey);
+      }
+      while (brandOrder.length < totalBoxes) brandOrder.push("OTHER");
+
+      const boxGeo = new THREE.BoxGeometry(0.46, 0.26, 0.56);
+      const brandBuckets = new Map();
+      const dummy = new THREE.Object3D();
+
+      for (let i = 0; i < totalBoxes; i++) {
+        const pIdx = Math.floor(i / BOXES_PER_PALLET);
+        const inP = i % BOXES_PER_PALLET;
+        const pr = Math.floor(pIdx / PALLET_COLS);
+        const pc = pIdx % PALLET_COLS;
+        if (pr >= PALLET_ROWS) break;
+
+        const ly = Math.floor(inP / 12);
+        const inLayer = inP % 12;
+        const iz = Math.floor(inLayer / 4);
+        const ix = inLayer % 4;
+
+        const baseX = -2.65 + pc * 2.65;
+        const baseZ = -1.25 + pr * 2.5;
+        dummy.position.set(
+          baseX - 0.78 + ix * 0.52,
+          0.5 + ly * 0.28,
+          baseZ - 0.62 + iz * 0.62
+        );
+        dummy.updateMatrix();
+        const bKey = brandOrder[i];
+        if (!brandBuckets.has(bKey)) brandBuckets.set(bKey, []);
+        brandBuckets.get(bKey).push(dummy.matrix.clone());
+      }
+
+      brandBuckets.forEach((matrices, bKey) => {
+        const mat = !isXray ? getBrandBoxMaterial(bKey, "PALLET VLH") : cargoMat;
+        const inst = new THREE.InstancedMesh(boxGeo, mat, matrices.length);
+        matrices.forEach((m, idx) => inst.setMatrixAt(idx, m));
+        inst.instanceMatrix.needsUpdate = true;
+        inst.castShadow = !isXray && !isMobile;
+        bayGroup.add(inst);
+      });
     } else if (layout.rackType === "vlh_horiz") {
-      // KỆ D & E: Kệ ngang đựng hộp Dây hàn / Thuốc hàn (không để thùng sơn)
+      // KỆ D & E: Kệ ngang đựng hộp Dây hàn (25kg) / Thuốc hàn (15kg)
       const typeLabel = layout.codes.includes("11013") ? "THUỐC HÀN" : "DÂY HÀN";
-      const kgTotal = stat.units.get("kg") || 0;
-      const boxCount = kgTotal > 0 ? Math.min(180, Math.max(1, Math.round(kgTotal / 15))) : 0;
+      const boxCount = Math.min(180, stat.exactBoxes || 0);
+      stat.boxCount = boxCount;
+      stat.maxBoxes = 180;
       if (boxCount <= 0) return;
 
       const COLS_X = 10;
@@ -1003,12 +1067,12 @@
       const cellContents = Array.from({ length: 9 }, () => []); // index 0 = ô 1 ... index 8 = ô 9
       const cellUsage = new Array(9).fill(0);
 
-      // 1) Các mã được chỉ định đích danh từng ô (cellNum 1..9)
-      for (const [cellNum, brandMap] of (stat.cellBrands || new Map()).entries()) {
+      // 1) Các mã được chỉ định đích danh từng ô (cellNum 1..9) — tính đúng số hộp (15kg thuốc hàn / 25kg dây hàn)
+      for (const [cellNum, brandBoxMap] of (stat.cellBrandBoxes || new Map()).entries()) {
         if (cellNum < 1 || cellNum > 9) continue;
         let curCell = cellNum - 1;
-        for (const [bKey, kg] of brandMap.entries()) {
-          let boxes = Math.max(1, Math.round(kg / 15));
+        for (const [bKey, boxVal] of brandBoxMap.entries()) {
+          let boxes = Math.round(boxVal);
           while (boxes > 0 && curCell < 9) {
             const free = BOXES_PER_CELL - cellUsage[curCell];
             if (free <= 0) { curCell++; continue; }
@@ -1021,10 +1085,10 @@
       }
 
       // 2) Các mã gán chung vào kệ (cellNum = 0): tự điền lần lượt từ ô 3,6,9 (tầng đáy) -> 2,5,8 -> 1,4,7
-      const fillOrder = [2, 5, 8, 1, 4, 7, 0, 3, 6]; // 0-based indices for cells 3,6,9, 2,5,8, 1,4,7
-      const unassignedBrands = [...(stat.unassignedBrands || new Map()).entries()].sort((a, b) => b[1] - a[1]);
-      for (const [bKey, kg] of unassignedBrands) {
-        let boxes = Math.max(1, Math.round(kg / 15));
+      const fillOrder = [2, 5, 8, 1, 4, 7, 0, 3, 6];
+      const unassignedBrands = [...(stat.unassignedBrandBoxes || new Map()).entries()].sort((a, b) => b[1] - a[1]);
+      for (const [bKey, boxVal] of unassignedBrands) {
+        let boxes = Math.round(boxVal);
         for (const cIdx of fillOrder) {
           if (boxes <= 0) break;
           const free = BOXES_PER_CELL - cellUsage[cIdx];
@@ -1110,22 +1174,24 @@
       bayGroup.position.set(layout.x, 0, layout.z);
       const height = layout.zone === "Khí" ? 3.2 : 4.7;
 
-      if (layout.zone !== "Khí") {
+      if (layout.zone !== "Khí" && layout.rackType !== "pallet") {
         const bayCols = ["A", "B", "C"].includes(layout.id) ? 3 : 1;
         bayGroup.add(buildRackFrame(layout.w, height, layout.d, zoneCfg.color, xrayMode, bayCols, layout.id));
       } else {
         const pad = new THREE.Mesh(
           new THREE.BoxGeometry(layout.w + 0.5, 0.2, layout.d + 0.5),
-          new THREE.MeshStandardMaterial({ color: 0x16242b, roughness: 0.45, metalness: 0.6 })
+          new THREE.MeshStandardMaterial({ color: layout.rackType === "pallet" ? 0x1d2622 : 0x16242b, roughness: 0.45, metalness: 0.5 })
         );
         pad.position.y = 0.1;
         bayGroup.add(pad);
-        const fence = new THREE.Mesh(
-          new THREE.BoxGeometry(layout.w + 0.6, 2.2, layout.d + 0.6),
-          new THREE.MeshBasicMaterial({ color: zoneCfg.color, wireframe: true, transparent: true, opacity: 0.35 })
-        );
-        fence.position.y = 1.2;
-        bayGroup.add(fence);
+        if (layout.zone === "Khí") {
+          const fence = new THREE.Mesh(
+            new THREE.BoxGeometry(layout.w + 0.6, 2.2, layout.d + 0.6),
+            new THREE.MeshBasicMaterial({ color: zoneCfg.color, wireframe: true, transparent: true, opacity: 0.35 })
+          );
+          fence.position.y = 1.2;
+          bayGroup.add(fence);
+        }
       }
 
       populateBayCargo(bayGroup, layout, stat, maxTotal, xrayMode);
@@ -1193,11 +1259,13 @@
         zone: b.zone,
         slotLabel: b.slotLabel,
         totalQty: 0,
+        exactBoxes: 0,
         skuCount: 0,
         units: new Map(),
         brands: new Map(),
-        cellBrands: new Map(),
-        unassignedBrands: new Map(),
+        brandBoxes: new Map(),
+        cellBrandBoxes: new Map(),
+        unassignedBrandBoxes: new Map(),
         itemsMap: new Map(),
         items: []
       });
@@ -1229,9 +1297,12 @@
       const stat = bayStats.get(bayId);
       if (!stat) continue;
 
+      const unit = String(row.unit || "").trim() || "Không rõ";
+      const displayUnit = /^t[aấ]n$/i.test(unit) ? "kg" : unit;
+      const displayQty = /^t[aấ]n$/i.test(unit) ? row.qty * 1000 : row.qty;
+      const rowBoxes = isIndoorVlh && displayQty > 0 ? displayQty / kgPerBoxForCode(code) : 0;
+
       if (isIndoorVlh) {
-        const unit = String(row.unit || "").trim() || "Không rõ";
-        const dispQty = /^t[aấ]n$/i.test(unit) ? row.qty * 1000 : row.qty;
         const existingA = assignMap.get(aKey) || {
           key: aKey,
           material: String(row.material || "").trim() || "Không có mã",
@@ -1239,28 +1310,29 @@
           code,
           brand: bKey,
           qtyKg: 0,
+          boxes: 0,
           bayId,
           assignTarget
         };
-        existingA.qtyKg += dispQty;
+        existingA.qtyKg += displayQty;
+        existingA.boxes += rowBoxes;
         existingA.bayId = bayId;
         existingA.assignTarget = assignTarget;
         assignMap.set(aKey, existingA);
       }
-      const unit = String(row.unit || "").trim() || "Không rõ";
-      const displayUnit = /^t[aấ]n$/i.test(unit) ? "kg" : unit;
-      const displayQty = /^t[aấ]n$/i.test(unit) ? row.qty * 1000 : row.qty;
 
       stat.totalQty += Math.abs(row.qty);
+      stat.exactBoxes += rowBoxes;
       stat.units.set(displayUnit, (stat.units.get(displayUnit) || 0) + displayQty);
       if (stat.zone === "VLH" && Math.abs(displayQty) > 0) {
         stat.brands.set(bKey, (stat.brands.get(bKey) || 0) + displayQty);
+        stat.brandBoxes.set(bKey, (stat.brandBoxes.get(bKey) || 0) + rowBoxes);
         if (cellNum >= 1 && cellNum <= 9) {
-          if (!stat.cellBrands.has(cellNum)) stat.cellBrands.set(cellNum, new Map());
-          const cm = stat.cellBrands.get(cellNum);
-          cm.set(bKey, (cm.get(bKey) || 0) + displayQty);
+          if (!stat.cellBrandBoxes.has(cellNum)) stat.cellBrandBoxes.set(cellNum, new Map());
+          const cm = stat.cellBrandBoxes.get(cellNum);
+          cm.set(bKey, (cm.get(bKey) || 0) + rowBoxes);
         } else {
-          stat.unassignedBrands.set(bKey, (stat.unassignedBrands.get(bKey) || 0) + displayQty);
+          stat.unassignedBrandBoxes.set(bKey, (stat.unassignedBrandBoxes.get(bKey) || 0) + rowBoxes);
         }
       }
 
@@ -1296,9 +1368,9 @@
     if (summaryEl) {
       summaryEl.innerHTML = INDOOR_RACK_IDS.map((id) => {
         const s = bayStats.get(id);
-        const kg = s?.units?.get("kg") || 0;
-        const boxes = Math.round(kg / 15);
-        return `<span>Kệ <b>${id}</b>: ${numFmt.format(boxes)} hộp</span>`;
+        const boxes = Math.round(s?.exactBoxes || 0);
+        const name = id === "PALLET" ? "Pallet" : `Kệ <b>${id}</b>`;
+        return `<span>${name}: ${numFmt.format(boxes)} hộp</span>`;
       }).join("");
     }
 
@@ -1319,7 +1391,8 @@
     const frag = document.createDocumentFragment();
     for (const item of filtered) {
       const b = VLH_BRANDS[item.brand] || VLH_BRANDS.OTHER;
-      const boxes = Math.max(1, Math.round(item.qtyKg / 15));
+      const kgPer = kgPerBoxForCode(item.code);
+      const boxes = Math.max(1, Math.round(item.boxes || (item.qtyKg / kgPer)));
       const row = document.createElement("div");
       row.className = "hud3d-assign-row";
       row.style.borderLeft = `3px solid ${b.accent}`;
@@ -1328,7 +1401,7 @@
       info.className = "hud3d-assign-info";
       info.innerHTML = `
         <strong>${escapeHtml(item.material)} · ${b.name} (${b.code})</strong>
-        <small>${escapeHtml(item.description || "—")} · ${numFmt.format(item.qtyKg)} kg (~${numFmt.format(boxes)} hộp)</small>
+        <small>${escapeHtml(item.description || "—")} · ${numFmt.format(item.qtyKg)} kg (${numFmt.format(boxes)} hộp · ${kgPer}kg/hộp)</small>
       `;
 
       const select = document.createElement("select");
@@ -1337,7 +1410,7 @@
         const og = document.createElement("optgroup");
         og.label = grp.group;
         grp.items.forEach((code) => {
-          const label = code.length === 1 ? `Kệ ${code} (tự xếp)` : `Ô ${code}`;
+          const label = code === "PALLET" ? "Pallet chờ" : (code.length === 1 ? `Kệ ${code} (tự xếp)` : `Ô ${code}`);
           const opt = new Option(label, code);
           if (code === item.assignTarget) opt.selected = true;
           og.appendChild(opt);
@@ -1661,6 +1734,15 @@
       assignBtn?.classList.remove("is-active");
     });
     document.getElementById("hud3dAssignSearch")?.addEventListener("input", renderAssignPanel);
+    document.getElementById("btn3dAllPallet")?.addEventListener("click", () => {
+      assignableStockList.forEach((item) => { rackAssignments[item.key] = "PALLET"; });
+      saveRackAssignments();
+      computeBayStats(latestData);
+      rebuildDynamicScene();
+      updateTelemetryBar();
+      if (selectedCode) updateInspector(selectedCode);
+      renderAssignPanel();
+    });
     document.getElementById("btn3dResetAssign")?.addEventListener("click", () => {
       rackAssignments = {};
       saveRackAssignments();
