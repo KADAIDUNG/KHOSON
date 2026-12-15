@@ -91,10 +91,63 @@
   let selectedCode = "";
   let hoveredCode = "";
 
-  const ASSIGN_STORAGE_KEY = "khoson_rack_assignments_v1";
+  const ASSIGN_STORAGE_KEY = "khoson_rack_assignments_v2";
   const INDOOR_RACK_IDS = ["A", "B", "C", "D", "E"];
+  const CELL_OPTIONS = [
+    { group: "Kệ A (3 tầng · 9 ô)", items: ["A", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9"] },
+    { group: "Kệ B (3 tầng · 9 ô)", items: ["B", "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9"] },
+    { group: "Kệ C (3 tầng · 9 ô)", items: ["C", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9"] },
+    { group: "Kệ ngang", items: ["D", "E"] }
+  ];
+  const VALID_ASSIGN_TARGETS = new Set(CELL_OPTIONS.flatMap((g) => g.items));
   let rackAssignments = {};
   let assignableStockList = [];
+
+  function parseAssignTarget(target) {
+    const t = String(target || "").trim().toUpperCase();
+    const m = t.match(/^([ABC])([1-9])$/);
+    if (m) return { bayId: m[1], cellNum: Number(m[2]), label: t };
+    if (INDOOR_RACK_IDS.includes(t)) return { bayId: t, cellNum: 0, label: t };
+    return null;
+  }
+
+  // Mapping cellNum (1..9) -> { col (0..2 along Z), tier (0=bottom, 1=mid, 2=top) }
+  // Facing the rack from the center aisle:
+  // Top->Bottom, Left->Right: 1,2,3 (left col) | 4,5,6 (mid col) | 7,8,9 (right col)
+  function cellNumToColTier(rackId, cellNum) {
+    const idx = cellNum - 1; // 0..8
+    const visualCol = Math.floor(idx / 3); // 0=left, 1=mid, 2=right
+    const tier = 2 - (idx % 3); // 0->top(2), 1->mid(1), 2->bottom(0)
+    // Kệ A & B face +X (left = +Z = col 2); Kệ C faces -X (left = -Z = col 0)
+    const col = rackId === "C" ? visualCol : (2 - visualCol);
+    return { col, tier };
+  }
+
+  const cellLabelTexCache = new Map();
+  function createCellBadgeMesh(text) {
+    if (!cellLabelTexCache.has(text)) {
+      const c = document.createElement("canvas");
+      c.width = 128;
+      c.height = 64;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "rgba(15, 24, 28, 0.92)";
+      roundRect(ctx, 4, 4, 120, 56, 10);
+      ctx.fill();
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 4;
+      roundRect(ctx, 4, 4, 120, 56, 10);
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "800 34px 'Be Vietnam Pro', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, 64, 34);
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      cellLabelTexCache.set(text, new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+    }
+    return new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.38), cellLabelTexCache.get(text));
+  }
 
   function loadRackAssignments() {
     try {
@@ -751,7 +804,7 @@
     });
   }
 
-  function buildRackFrame(width, height, depth, accentColor, isXray, bayCols = 1) {
+  function buildRackFrame(width, height, depth, accentColor, isXray, bayCols = 1, rackId = "") {
     const group = new THREE.Group();
     const frameMat = new THREE.MeshStandardMaterial({
       color: isXray ? accentColor : 0x2d3e45,
@@ -798,13 +851,27 @@
       deck.position.set(0, y, 0);
       group.add(deck);
 
-      // Front & back orange/accent steel rack beams
+      // Front & back steel rack beams
       [-width / 2, width / 2].forEach((px) => {
         const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, depth + 0.06), beamMat);
         sideBeam.position.set(px, y, 0);
         group.add(sideBeam);
       });
     });
+
+    // Gắn biển đánh số 9 ô (A1..A9, B1..B9, C1..C9) mặt hướng ra lối đi
+    if (bayCols === 3 && ["A", "B", "C"].includes(rackId)) {
+      const cellLen = depth / 3;
+      const faceSign = rackId === "C" ? -1 : 1;
+      for (let num = 1; num <= 9; num++) {
+        const { col, tier } = cellNumToColTier(rackId, num);
+        const cz = -depth / 2 + (col + 0.5) * cellLen;
+        const badge = createCellBadgeMesh(`${rackId}${num}`);
+        badge.position.set(faceSign * (width / 2 + 0.08), tierYs[tier] + 0.08, cz);
+        badge.rotation.y = faceSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+        group.add(badge);
+      }
+    }
 
     return group;
   }
@@ -911,34 +978,19 @@
       inst.castShadow = !isXray && !isMobile;
       bayGroup.add(inst);
     } else {
-      // KỆ A, B, C: 3 tầng × 3 cột = 9 ô; mỗi ô chứa tối đa 120 hộp (6 ngang × 4 rộng × 5 cao)
-      // Dùng THREE.InstancedMesh để vẽ hàng nghìn hộp mượt 60 FPS kể cả trên điện thoại
+      // KỆ A, B, C: 3 tầng × 3 cột = 9 ô (A1..A9, B1..B9, C1..C9); mỗi ô 120 hộp (6 ngang × 4 rộng × 5 cao)
       const COLS = 3;
       const TIERS = 3;
-      const BOX_ALONG_Z = 6; // ngang 6 hộp
-      const BOX_ALONG_X = 4; // rộng 4 hộp
-      const BOX_ALONG_Y = 5; // cao 5 hộp
+      const BOX_ALONG_Z = 6;
+      const BOX_ALONG_X = 4;
+      const BOX_ALONG_Y = 5;
       const BOXES_PER_CELL = BOX_ALONG_Z * BOX_ALONG_X * BOX_ALONG_Y; // 120 hộp/ô
       const MAX_BOXES = COLS * TIERS * BOXES_PER_CELL; // 1.080 hộp/kệ
-
-      // Quy đổi tồn kho sang số hộp (ước tính 15 kg/hộp cho VLH, hoặc tỷ lệ nếu đơn vị khác)
-      const kgTotal = stat.units.get("kg") || 0;
-      let totalBoxes = 0;
-      if (kgTotal > 0) {
-        totalBoxes = Math.min(MAX_BOXES, Math.max(1, Math.round(kgTotal / 15)));
-      } else if (stat.totalQty > 0) {
-        totalBoxes = Math.min(MAX_BOXES, Math.max(24, Math.round(ratio * MAX_BOXES)));
-      }
-      stat.boxCount = totalBoxes;
-      stat.maxBoxes = MAX_BOXES;
-
-      if (totalBoxes <= 0) return;
 
       const cellLen = layout.d / COLS;
       const usableZ = cellLen - 0.26;
       const usableX = layout.w - 0.34;
-      const usableY = 1.32; // chiều cao xếp 5 hộp trong 1 tầng 1.5m
-
+      const usableY = 1.32;
       const stepZ = usableZ / BOX_ALONG_Z;
       const stepX = usableX / BOX_ALONG_X;
       const stepY = usableY / BOX_ALONG_Y;
@@ -947,55 +999,78 @@
       const tierBaseYs = [0.26, 1.76, 3.26];
       const typeLabel = layout.codes.includes("11013") ? "THUỐC HÀN" : "DÂY HÀN";
 
-      // Phân bổ số hộp theo từng hãng (HYD, KUT, KIT)
-      const brandBuckets = new Map();
-      const brandOrder = [];
-      if (layout.zone === "VLH" && stat.brands && stat.brands.size > 0) {
-        const sortedBrands = [...stat.brands.entries()].sort((a, b) => b[1] - a[1]);
-        const brandTotal = sortedBrands.reduce((s, [, q]) => s + q, 0) || 1;
-        let assigned = 0;
-        sortedBrands.forEach(([bKey, q], idx) => {
-          const n = idx === sortedBrands.length - 1
-            ? Math.max(0, totalBoxes - assigned)
-            : Math.round((q / brandTotal) * totalBoxes);
-          assigned += n;
-          for (let k = 0; k < n; k++) brandOrder.push(bKey);
-        });
-      } else {
-        for (let k = 0; k < totalBoxes; k++) brandOrder.push("__DEFAULT__");
+      // Chuẩn bị 9 ô (1..9): xếp trước các mã được chỉ định đúng ô (vd A1), sau đó tự động lấp ô trống cho mã gán chung cả kệ
+      const cellContents = Array.from({ length: 9 }, () => []); // index 0 = ô 1 ... index 8 = ô 9
+      const cellUsage = new Array(9).fill(0);
+
+      // 1) Các mã được chỉ định đích danh từng ô (cellNum 1..9)
+      for (const [cellNum, brandMap] of (stat.cellBrands || new Map()).entries()) {
+        if (cellNum < 1 || cellNum > 9) continue;
+        let curCell = cellNum - 1;
+        for (const [bKey, kg] of brandMap.entries()) {
+          let boxes = Math.max(1, Math.round(kg / 15));
+          while (boxes > 0 && curCell < 9) {
+            const free = BOXES_PER_CELL - cellUsage[curCell];
+            if (free <= 0) { curCell++; continue; }
+            const take = Math.min(boxes, free);
+            for (let k = 0; k < take; k++) cellContents[curCell].push(bKey);
+            cellUsage[curCell] += take;
+            boxes -= take;
+          }
+        }
       }
 
-      // Tính tọa độ từng hộp: lấp đầy từng ô (tầng dưới lên trên, trong mỗi ô xếp đáy 6×4 trước rồi chồng 5 lớp)
+      // 2) Các mã gán chung vào kệ (cellNum = 0): tự điền lần lượt từ ô 3,6,9 (tầng đáy) -> 2,5,8 -> 1,4,7
+      const fillOrder = [2, 5, 8, 1, 4, 7, 0, 3, 6]; // 0-based indices for cells 3,6,9, 2,5,8, 1,4,7
+      const unassignedBrands = [...(stat.unassignedBrands || new Map()).entries()].sort((a, b) => b[1] - a[1]);
+      for (const [bKey, kg] of unassignedBrands) {
+        let boxes = Math.max(1, Math.round(kg / 15));
+        for (const cIdx of fillOrder) {
+          if (boxes <= 0) break;
+          const free = BOXES_PER_CELL - cellUsage[cIdx];
+          if (free <= 0) continue;
+          const take = Math.min(boxes, free);
+          for (let k = 0; k < take; k++) cellContents[cIdx].push(bKey);
+          cellUsage[cIdx] += take;
+          boxes -= take;
+        }
+      }
+
+      const totalBoxes = cellUsage.reduce((s, n) => s + n, 0);
+      stat.boxCount = totalBoxes;
+      stat.maxBoxes = MAX_BOXES;
+      stat.cellUsage = cellUsage;
+      if (totalBoxes <= 0) return;
+
+      const brandBuckets = new Map();
       const dummy = new THREE.Object3D();
-      for (let i = 0; i < totalBoxes; i++) {
-        const cellIdx = Math.floor(i / BOXES_PER_CELL);
-        const inCell = i % BOXES_PER_CELL;
-        const tier = Math.floor(cellIdx / COLS);
-        const col = cellIdx % COLS;
-        if (tier >= TIERS) break;
-
-        const layerY = Math.floor(inCell / (BOX_ALONG_Z * BOX_ALONG_X));
-        const inLayer = inCell % (BOX_ALONG_Z * BOX_ALONG_X);
-        const ix = Math.floor(inLayer / BOX_ALONG_Z);
-        const iz = inLayer % BOX_ALONG_Z;
-
+      for (let cIdx = 0; cIdx < 9; cIdx++) {
+        const itemsInCell = cellContents[cIdx];
+        if (!itemsInCell.length) continue;
+        const { col, tier } = cellNumToColTier(layout.id, cIdx + 1);
         const cellStartZ = -layout.d / 2 + col * cellLen + 0.13;
-        const pz = cellStartZ + (iz + 0.5) * stepZ;
-        const px = -usableX / 2 + (ix + 0.5) * stepX;
-        const py = tierBaseYs[tier] + (layerY + 0.5) * stepY;
 
-        dummy.position.set(px, py, pz);
-        dummy.updateMatrix();
+        for (let inCell = 0; inCell < itemsInCell.length; inCell++) {
+          const layerY = Math.floor(inCell / (BOX_ALONG_Z * BOX_ALONG_X));
+          const inLayer = inCell % (BOX_ALONG_Z * BOX_ALONG_X);
+          const ix = Math.floor(inLayer / BOX_ALONG_Z);
+          const iz = inLayer % BOX_ALONG_Z;
 
-        const bKey = brandOrder[i] || "__DEFAULT__";
-        if (!brandBuckets.has(bKey)) brandBuckets.set(bKey, []);
-        brandBuckets.get(bKey).push(dummy.matrix.clone());
+          const pz = cellStartZ + (iz + 0.5) * stepZ;
+          const px = -usableX / 2 + (ix + 0.5) * stepX;
+          const py = tierBaseYs[tier] + (layerY + 0.5) * stepY;
+
+          dummy.position.set(px, py, pz);
+          dummy.updateMatrix();
+
+          const bKey = itemsInCell[inCell] || "OTHER";
+          if (!brandBuckets.has(bKey)) brandBuckets.set(bKey, []);
+          brandBuckets.get(bKey).push(dummy.matrix.clone());
+        }
       }
 
       brandBuckets.forEach((matrices, bKey) => {
-        const mat = (!isXray && bKey !== "__DEFAULT__")
-          ? getBrandBoxMaterial(bKey, typeLabel)
-          : cargoMat;
+        const mat = !isXray ? getBrandBoxMaterial(bKey, typeLabel) : cargoMat;
         const inst = new THREE.InstancedMesh(boxGeo, mat, matrices.length);
         matrices.forEach((m, idx) => inst.setMatrixAt(idx, m));
         inst.instanceMatrix.needsUpdate = true;
@@ -1037,7 +1112,7 @@
 
       if (layout.zone !== "Khí") {
         const bayCols = ["A", "B", "C"].includes(layout.id) ? 3 : 1;
-        bayGroup.add(buildRackFrame(layout.w, height, layout.d, zoneCfg.color, xrayMode, bayCols));
+        bayGroup.add(buildRackFrame(layout.w, height, layout.d, zoneCfg.color, xrayMode, bayCols, layout.id));
       } else {
         const pad = new THREE.Mesh(
           new THREE.BoxGeometry(layout.w + 0.5, 0.2, layout.d + 0.5),
@@ -1121,6 +1196,8 @@
         skuCount: 0,
         units: new Map(),
         brands: new Map(),
+        cellBrands: new Map(),
+        unassignedBrands: new Map(),
         itemsMap: new Map(),
         items: []
       });
@@ -1134,9 +1211,18 @@
       const isIndoorVlh = code === "11012" || code === "11013";
       const aKey = assignKeyForRow(row.material, bKey);
       let bayId = "";
+      let cellNum = 0;
+      let assignTarget = "";
       if (isIndoorVlh) {
-        const custom = rackAssignments[aKey];
-        bayId = INDOOR_RACK_IDS.includes(custom) ? custom : defaultBayForRow(code, bKey);
+        const parsed = parseAssignTarget(rackAssignments[aKey]);
+        if (parsed) {
+          bayId = parsed.bayId;
+          cellNum = parsed.cellNum;
+          assignTarget = parsed.label;
+        } else {
+          bayId = defaultBayForRow(code, bKey);
+          assignTarget = bayId;
+        }
       } else {
         bayId = defaultBayForRow(code, bKey);
       }
@@ -1153,10 +1239,12 @@
           code,
           brand: bKey,
           qtyKg: 0,
-          bayId
+          bayId,
+          assignTarget
         };
         existingA.qtyKg += dispQty;
         existingA.bayId = bayId;
+        existingA.assignTarget = assignTarget;
         assignMap.set(aKey, existingA);
       }
       const unit = String(row.unit || "").trim() || "Không rõ";
@@ -1166,8 +1254,14 @@
       stat.totalQty += Math.abs(row.qty);
       stat.units.set(displayUnit, (stat.units.get(displayUnit) || 0) + displayQty);
       if (stat.zone === "VLH" && Math.abs(displayQty) > 0) {
-        const bKey = detectVlhBrand(row.batch);
         stat.brands.set(bKey, (stat.brands.get(bKey) || 0) + displayQty);
+        if (cellNum >= 1 && cellNum <= 9) {
+          if (!stat.cellBrands.has(cellNum)) stat.cellBrands.set(cellNum, new Map());
+          const cm = stat.cellBrands.get(cellNum);
+          cm.set(bKey, (cm.get(bKey) || 0) + displayQty);
+        } else {
+          stat.unassignedBrands.set(bKey, (stat.unassignedBrands.get(bKey) || 0) + displayQty);
+        }
       }
 
       const matKey = `${row.material || "—"}||${displayUnit}`;
@@ -1238,11 +1332,17 @@
       `;
 
       const select = document.createElement("select");
-      select.setAttribute("aria-label", `Chọn kệ cho ${item.material}`);
-      INDOOR_RACK_IDS.forEach((id) => {
-        const opt = new Option(`Kệ ${id}`, id);
-        if (id === item.bayId) opt.selected = true;
-        select.add(opt);
+      select.setAttribute("aria-label", `Chọn kệ hoặc ô cho ${item.material}`);
+      CELL_OPTIONS.forEach((grp) => {
+        const og = document.createElement("optgroup");
+        og.label = grp.group;
+        grp.items.forEach((code) => {
+          const label = code.length === 1 ? `Kệ ${code} (tự xếp)` : `Ô ${code}`;
+          const opt = new Option(label, code);
+          if (code === item.assignTarget) opt.selected = true;
+          og.appendChild(opt);
+        });
+        select.appendChild(og);
       });
       select.addEventListener("change", () => {
         rackAssignments[item.key] = select.value;
@@ -1325,9 +1425,19 @@
          </div>`
       : "";
 
+    const cellGridHtml = (stat.cellUsage && ["A", "B", "C"].includes(stat.id))
+      ? `<div class="hud-section-label">SƠ ĐỒ 9 Ô (${stat.id}1–${stat.id}9 · TỐI ĐA 120 HỘP/Ô)</div>
+         <div class="hud-cell-grid">${[1, 4, 7, 2, 5, 8, 3, 6, 9].map((num) => {
+           const used = stat.cellUsage[num - 1] || 0;
+           const pct = Math.round((used / 120) * 100);
+           return `<div class="hud-cell-box${used > 0 ? " is-used" : ""}"><b>${stat.id}${num}</b><span>${used}/120 (${pct}%)</span></div>`;
+         }).join("")}</div>`
+      : "";
+
     inspectorBodyEl.innerHTML = `
       <div class="hud-chips">${unitBadges}</div>
       ${capacitySection}
+      ${cellGridHtml}
       ${brandSection}
       <div class="hud-section-label">TOP VẬT TƯ TỒN KHO (${stat.skuCount} mã)</div>
       <div class="hud-item-list">${topRows}</div>
