@@ -56,17 +56,17 @@
     // Kệ đứng giữa nhà (giữa 2 cửa trượt ngang)
     { code: "11020", zone: "Sơn", x: 0.2, z: 0.0, w: 2.8, d: 10.6, rotY: 0, rackType: "vlh_center", slotLabel: "Kệ giữa nhà" },
 
-    // Khu Khí & Nhiên liệu thông thoáng bên ngoài mặt tiền
-    { code: "11011", zone: "Khí", x: 16.5, z: -4.2, w: 4.8, d: 6.2, rotY: 0, rackType: "gas", slotLabel: "Bãi Khí ngoài mặt tiền" },
-    { code: "23000", zone: "Khí", x: 16.5, z: 4.6, w: 4.8, d: 5.4, rotY: 0, rackType: "fuel", slotLabel: "Bồn Nhiên liệu" }
+    // Khu Khí & Nhiên liệu bên hông tường phía Bàn làm việc / Máy hút ẩm (Z > +15.2)
+    { code: "11011", zone: "Khí", x: -5.2, z: 20.2, w: 8.6, d: 5.2, rotY: 0, rackType: "gas", slotLabel: "Kho Khí công nghiệp" },
+    { code: "23000", zone: "Khí", x: 5.4, z: 20.2, w: 7.4, d: 5.2, rotY: 0, rackType: "fuel", slotLabel: "Khu Nhiên liệu" }
   ];
 
   const CAMERA_PRESETS = {
-    overview: { pos: [24, 24, 26], target: [0.5, 2.0, 0] },
+    overview: { pos: [26, 26, 30], target: [-0.5, 2.0, 4.5] },
     vlh: { pos: [-4.8, 6.2, 16.5], target: [-6.5, 2.2, -2.5] },
     son: { pos: [3.5, 11.5, -21.5], target: [-4.5, 2.0, -10.5] },
     front: { pos: [22, 11.5, 12.5], target: [6.2, 2.4, 2.0] },
-    khi: { pos: [28, 10.5, 10.5], target: [16.2, 2.0, 0.2] }
+    khi: { pos: [14, 12, 34], target: [0.2, 2.0, 20.2] }
   };
 
   const numFmt = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
@@ -507,6 +507,15 @@
     mezzanineGroup.add(mezzRail);
     scene.add(mezzanineGroup);
 
+    // === SÀN KHO KHÍ (bên hông tường Z > +15.2) ===
+    const gasSlab = new THREE.Mesh(
+      new THREE.BoxGeometry(24.0, 0.12, 9.6),
+      new THREE.MeshStandardMaterial({ color: 0x132026, roughness: 0.48, metalness: 0.35 })
+    );
+    gasSlab.position.set(-0.2, 0.02, 20.2);
+    gasSlab.receiveShadow = !isMobile;
+    scene.add(gasSlab);
+
     // === FLOOR LABELS matching blueprint ===
     const labels = [
       { text: "LỐI ĐI GIỮA HAI DÃY KỆ", hex: "#9ad6b0", x: -4.8, z: 0, w: 9.5, h: 2.2, rotZ: Math.PI / 2 },
@@ -514,7 +523,8 @@
       { text: "CỬA TRÁI →", hex: "#f4c26b", x: 13.6, z: 8.75, w: 4.5, h: 1.2, rotZ: 0 },
       { text: "BÀN LÀM VIỆC", hex: "#b8ccd4", x: 7.2, z: 11.2, w: 4.6, h: 1.1, rotZ: 0 },
       { text: "KHU VỰC HÀNG LỖI", hex: "#ff9b54", x: -10.2, z: -13.3, w: 3.6, h: 1.0, rotZ: 0 },
-      { text: "MÁY HÚT ẨM", hex: "#7fe0b0", x: -10.3, z: 11.8, w: 3.4, h: 0.9, rotZ: 0 }
+      { text: "MÁY HÚT ẨM", hex: "#7fe0b0", x: -10.3, z: 11.8, w: 3.4, h: 0.9, rotZ: 0 },
+      { text: "KHO KHÍ & NHIÊN LIỆU", hex: "#68d0ee", x: 0, z: 24.1, w: 8.5, h: 1.4, rotZ: 0 }
     ];
     labels.forEach((l) => {
       const m = createFloorLabel(l.text, l.hex, l.w, l.h);
@@ -567,7 +577,7 @@
       { color: 0x8cd97c, x: -7.5, y: 4.8, z: 0, intensity: 1.4 },
       { color: 0xff8654, x: -3.5, y: 4.8, z: -11, intensity: 1.2 },
       { color: 0xffe4b8, x: 7.2, y: 5.5, z: 4, intensity: 1.1 },
-      { color: 0x54ccf0, x: 16.5, y: 6.5, z: 0, intensity: 1.3 }
+      { color: 0x54ccf0, x: 0, y: 6.5, z: 20.2, intensity: 1.5 }
     ].forEach((cfg) => {
       const l = new THREE.PointLight(cfg.color, cfg.intensity, 26, 1.5);
       l.position.set(cfg.x, cfg.y, cfg.z);
@@ -655,22 +665,22 @@
 
     if (layout.rackType === "gas") {
       const bodyGeo = new THREE.CylinderGeometry(0.24, 0.24, 1.65, seg);
-      const count = Math.min(isMobile ? 12 : 18, fillCount + 2);
+      const count = Math.min(isMobile ? 14 : 21, fillCount + 4);
       for (let i = 0; i < count; i++) {
-        const col = i % 3;
-        const row = Math.floor(i / 3);
+        const col = i % 7;
+        const row = Math.floor(i / 7);
         const cyl = new THREE.Mesh(bodyGeo, cargoMat);
-        cyl.position.set(-1.2 + col * 1.2, 1.05, -2.2 + row * 0.9);
+        cyl.position.set(-3.3 + col * 1.1, 1.05, -1.4 + row * 1.25);
         cyl.castShadow = !isXray && !isMobile;
         bayGroup.add(cyl);
       }
     } else if (layout.rackType === "fuel") {
       const tankCount = Math.max(1, Math.min(2, Math.ceil(ratio * 2)));
-      const tankGeo = new THREE.CylinderGeometry(0.9, 0.9, 3.8, isMobile ? 12 : 20);
+      const tankGeo = new THREE.CylinderGeometry(0.9, 0.9, 5.2, isMobile ? 12 : 20);
       for (let i = 0; i < tankCount; i++) {
         const tank = new THREE.Mesh(tankGeo, cargoMat);
-        tank.rotation.x = Math.PI / 2;
-        tank.position.set(i === 0 ? -1.05 : 1.05, 1.2, 0);
+        tank.rotation.z = Math.PI / 2;
+        tank.position.set(0, 1.2, i === 0 ? -1.15 : 1.15);
         tank.castShadow = !isXray && !isMobile;
         bayGroup.add(tank);
       }
@@ -1018,7 +1028,7 @@
       camState.desiredTarget.addScaledVector(panRight, -dx * speed);
       camState.desiredTarget.addScaledVector(panForward, dy * speed);
       camState.desiredTarget.x = Math.max(-16, Math.min(20, camState.desiredTarget.x));
-      camState.desiredTarget.z = Math.max(-16, Math.min(16, camState.desiredTarget.z));
+      camState.desiredTarget.z = Math.max(-16, Math.min(26, camState.desiredTarget.z));
     };
 
     dom.addEventListener("pointermove", (e) => {
