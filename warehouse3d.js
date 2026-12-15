@@ -96,6 +96,58 @@
   let selectedCode = "";
   let hoveredCode = "";
 
+  // Danh sách file .glb xuất từ Hyper3D Rodin (đặt trong thư mục models/)
+  // Có file nào web tự nạp model 3D thật, chưa có file thì tự dùng khối dự phòng
+  const MODEL_FILES = {
+    paintDrum: { path: "models/paint-drum.glb", targetHeight: 1.08 },
+    weldingCrate: { path: "models/welding-crate.glb", targetHeight: 0.96 },
+    weldingSpool: { path: "models/welding-spool.glb", targetHeight: 0.88 },
+    gasCylinder: { path: "models/gas-cylinder.glb", targetHeight: 1.72 },
+    fuelTank: { path: "models/fuel-tank.glb", targetHeight: 1.85 }
+  };
+  const loadedModels = new Map();
+
+  function preloadCustomModels() {
+    if (typeof THREE === "undefined" || typeof THREE.GLTFLoader !== "function") return;
+    if (location.protocol === "file:") return; // Tránh lỗi CORS khi mở file:// trực tiếp
+    const loader = new THREE.GLTFLoader();
+    Object.entries(MODEL_FILES).forEach(([key, cfg]) => {
+      loader.load(
+        cfg.path,
+        (gltf) => {
+          const root = gltf.scene;
+          const box = new THREE.Box3().setFromObject(root);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
+          const maxH = size.y || 1;
+          const scale = cfg.targetHeight / maxH;
+          root.scale.setScalar(scale);
+          root.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+
+          const wrapper = new THREE.Group();
+          wrapper.add(root);
+          wrapper.traverse((node) => {
+            if (node.isMesh) {
+              node.castShadow = !isMobile;
+              node.receiveShadow = !isMobile;
+            }
+          });
+          loadedModels.set(key, wrapper);
+          if (initialized) rebuildDynamicScene();
+        },
+        undefined,
+        () => {} // Chưa có file .glb -> âm thầm dùng khối mặc định
+      );
+    });
+  }
+
+  function cloneModel(key) {
+    const proto = loadedModels.get(key);
+    return proto ? proto.clone(true) : null;
+  }
+
   const camState = {
     target: null,
     desiredTarget: null,
@@ -669,20 +721,32 @@
       for (let i = 0; i < count; i++) {
         const col = i % 7;
         const row = Math.floor(i / 7);
-        const cyl = new THREE.Mesh(bodyGeo, cargoMat);
-        cyl.position.set(-3.3 + col * 1.1, 1.05, -1.4 + row * 1.25);
-        cyl.castShadow = !isXray && !isMobile;
-        bayGroup.add(cyl);
+        const custom = !isXray ? cloneModel("gasCylinder") : null;
+        if (custom) {
+          custom.position.set(-3.3 + col * 1.1, 0.2, -1.4 + row * 1.25);
+          bayGroup.add(custom);
+        } else {
+          const cyl = new THREE.Mesh(bodyGeo, cargoMat);
+          cyl.position.set(-3.3 + col * 1.1, 1.05, -1.4 + row * 1.25);
+          cyl.castShadow = !isXray && !isMobile;
+          bayGroup.add(cyl);
+        }
       }
     } else if (layout.rackType === "fuel") {
       const tankCount = Math.max(1, Math.min(2, Math.ceil(ratio * 2)));
       const tankGeo = new THREE.CylinderGeometry(0.9, 0.9, 5.2, isMobile ? 12 : 20);
       for (let i = 0; i < tankCount; i++) {
-        const tank = new THREE.Mesh(tankGeo, cargoMat);
-        tank.rotation.z = Math.PI / 2;
-        tank.position.set(0, 1.2, i === 0 ? -1.15 : 1.15);
-        tank.castShadow = !isXray && !isMobile;
-        bayGroup.add(tank);
+        const custom = !isXray ? cloneModel("fuelTank") : null;
+        if (custom) {
+          custom.position.set(0, 0.2, i === 0 ? -1.15 : 1.15);
+          bayGroup.add(custom);
+        } else {
+          const tank = new THREE.Mesh(tankGeo, cargoMat);
+          tank.rotation.z = Math.PI / 2;
+          tank.position.set(0, 1.2, i === 0 ? -1.15 : 1.15);
+          tank.castShadow = !isXray && !isMobile;
+          bayGroup.add(tank);
+        }
       }
     } else if (layout.rackType === "son") {
       // Paint drums along horizontal rack (wide along X)
@@ -691,14 +755,21 @@
       for (let i = 0; i < fillCount; i++) {
         const tier = Math.floor(i / cols);
         const slot = i % cols;
-        const drum = new THREE.Mesh(drumGeo, cargoMat);
-        drum.position.set(-3.2 + slot * 1.28, 0.82 + tier * 1.6, 0);
-        drum.castShadow = !isXray && !isMobile;
-        bayGroup.add(drum);
+        const custom = !isXray ? cloneModel("paintDrum") : null;
+        if (custom) {
+          custom.position.set(-3.2 + slot * 1.28, 0.3 + tier * 1.6, 0);
+          bayGroup.add(custom);
+        } else {
+          const drum = new THREE.Mesh(drumGeo, cargoMat);
+          drum.position.set(-3.2 + slot * 1.28, 0.82 + tier * 1.6, 0);
+          drum.castShadow = !isXray && !isMobile;
+          bayGroup.add(drum);
+        }
       }
     } else {
       // VLH crates/spools along vertical racks (long along Z)
-      const itemGeo = layout.code === "11012"
+      const isSpool = layout.code === "11012";
+      const itemGeo = isSpool
         ? new THREE.CylinderGeometry(0.42, 0.42, 0.85, seg)
         : new THREE.BoxGeometry(1.15, 0.95, 1.15);
       const slotsPerTier = layout.d > 8 ? 6 : 4;
@@ -707,10 +778,16 @@
         const slot = i % slotsPerTier;
         const span = layout.d - 1.5;
         const cz = -span / 2 + (slotsPerTier > 1 ? (slot / (slotsPerTier - 1)) * span : 0);
-        const mesh = new THREE.Mesh(itemGeo, cargoMat);
-        mesh.position.set(0, 0.78 + tier * 1.6, cz);
-        mesh.castShadow = !isXray && !isMobile;
-        bayGroup.add(mesh);
+        const custom = !isXray ? cloneModel(isSpool ? "weldingSpool" : "weldingCrate") : null;
+        if (custom) {
+          custom.position.set(0, 0.3 + tier * 1.6, cz);
+          bayGroup.add(custom);
+        } else {
+          const mesh = new THREE.Mesh(itemGeo, cargoMat);
+          mesh.position.set(0, 0.78 + tier * 1.6, cz);
+          mesh.castShadow = !isXray && !isMobile;
+          bayGroup.add(mesh);
+        }
       }
     }
   }
@@ -1239,6 +1316,7 @@
     computeBayStats(latestData);
     rebuildDynamicScene();
     updateTelemetryBar();
+    preloadCustomModels();
   }
 
   window.Warehouse3D = {
