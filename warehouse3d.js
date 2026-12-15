@@ -1004,6 +1004,23 @@
     dom.addEventListener("pointerup", (e) => endPointer(e, true));
     dom.addEventListener("pointercancel", (e) => endPointer(e, false));
 
+    const panRight = new THREE.Vector3();
+    const panForward = new THREE.Vector3();
+    const applyScreenPan = (dx, dy) => {
+      const speed = camState.spherical.radius * 0.0015;
+      camera.updateMatrixWorld();
+      panRight.setFromMatrixColumn(camera.matrixWorld, 0);
+      panRight.y = 0;
+      if (panRight.lengthSq() > 1e-6) panRight.normalize();
+
+      panForward.crossVectors(camera.up, panRight).normalize();
+
+      camState.desiredTarget.addScaledVector(panRight, -dx * speed);
+      camState.desiredTarget.addScaledVector(panForward, dy * speed);
+      camState.desiredTarget.x = Math.max(-16, Math.min(20, camState.desiredTarget.x));
+      camState.desiredTarget.z = Math.max(-16, Math.min(16, camState.desiredTarget.z));
+    };
+
     dom.addEventListener("pointermove", (e) => {
       if (activePointers.has(e.pointerId)) {
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1014,8 +1031,7 @@
         if (lastPinchDist > 0) {
           camState.desiredSpherical.radius = Math.max(10, Math.min(56, camState.desiredSpherical.radius + (lastPinchDist - m.dist) * 0.08));
         }
-        camState.desiredTarget.x = Math.max(-16, Math.min(20, camState.desiredTarget.x - (m.midX - lastPinchMidX) * 0.035));
-        camState.desiredTarget.z = Math.max(-16, Math.min(16, camState.desiredTarget.z - (m.midY - lastPinchMidY) * 0.035));
+        applyScreenPan(m.midX - lastPinchMidX, m.midY - lastPinchMidY);
         lastPinchDist = m.dist;
         lastPinchMidX = m.midX;
         lastPinchMidY = m.midY;
@@ -1029,8 +1045,7 @@
         camState.lastX = e.clientX;
         camState.lastY = e.clientY;
         if (camState.panning) {
-          camState.desiredTarget.x = Math.max(-16, Math.min(20, camState.desiredTarget.x - dx * 0.04));
-          camState.desiredTarget.z = Math.max(-16, Math.min(16, camState.desiredTarget.z - dy * 0.04));
+          applyScreenPan(dx, dy);
         } else {
           const sens = e.pointerType === "touch" ? 0.0085 : 0.0065;
           camState.desiredSpherical.theta -= dx * sens;
