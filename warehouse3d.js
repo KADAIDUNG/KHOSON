@@ -89,7 +89,10 @@
   let showMezzanine = true;
   let autoTour = true;
   let selectedCode = "";
+  let selectedCellNum = 0;
   let hoveredCode = "";
+  let hoveredCellNum = 0;
+  let cellSearchQuery = "";
 
   const ASSIGN_STORAGE_KEY = "khoson_rack_assignments_v2";
   const INDOOR_RACK_IDS = ["A", "B", "C", "D", "E", "PALLET"];
@@ -1365,14 +1368,74 @@
       sprite.position.set(0, height + 1.15, 0);
       bayGroup.add(sprite);
 
-      const hitBox = new THREE.Mesh(
-        new THREE.BoxGeometry(layout.w + 0.6, height + 1.0, layout.d + 0.6),
-        new THREE.MeshBasicMaterial({ visible: false })
-      );
-      hitBox.position.y = (height + 1.0) / 2;
-      hitBox.userData = { code: layout.id, zone: layout.zone };
-      bayGroup.add(hitBox);
-      interactiveMeshes.push(hitBox);
+      // Tạo vùng bấm (hitbox) cho TỪNG Ô riêng biệt trên Kệ A, B, C (9 ô) và D, E (4 ô)
+      if (["A", "B", "C"].includes(layout.id)) {
+        const cellLen = layout.d / 3;
+        const tierBaseYs = [0.22, 1.72, 3.22];
+        for (let num = 1; num <= 9; num++) {
+          const { col, tier } = cellNumToColTier(layout.id, num);
+          const cz = -layout.d / 2 + (col + 0.5) * cellLen;
+          const cy = tierBaseYs[tier] + 0.75;
+          const cellHit = new THREE.Mesh(
+            new THREE.BoxGeometry(layout.w + 0.25, 1.44, cellLen - 0.08),
+            new THREE.MeshBasicMaterial({ visible: false })
+          );
+          cellHit.position.set(0, cy, cz);
+          cellHit.userData = { code: layout.id, cellNum: num, zone: layout.zone };
+          bayGroup.add(cellHit);
+          interactiveMeshes.push(cellHit);
+
+          if (selectedCode === layout.id && selectedCellNum === num) {
+            const hl = new THREE.Mesh(
+              new THREE.BoxGeometry(layout.w + 0.18, 1.42, cellLen - 0.08),
+              new THREE.MeshBasicMaterial({ color: 0xffd166, wireframe: true })
+            );
+            hl.position.set(0, cy, cz);
+            bayGroup.add(hl);
+          }
+        }
+      } else if (["D", "E"].includes(layout.id)) {
+        const splitX = -layout.w / 2 + layout.w * (2.5 / 3.5);
+        const longW = splitX - (-layout.w / 2);
+        const shortW = layout.w / 2 - splitX;
+        const longX = -layout.w / 2 + longW / 2;
+        const shortX = splitX + shortW / 2;
+        const tierBaseYs = [0.22, 1.72];
+        const deSpecs = [
+          { num: 1, x: longX, y: tierBaseYs[1] + 0.75, w: longW - 0.08 },
+          { num: 2, x: longX, y: tierBaseYs[0] + 0.75, w: longW - 0.08 },
+          { num: 3, x: shortX, y: tierBaseYs[1] + 0.75, w: shortW - 0.08 },
+          { num: 4, x: shortX, y: tierBaseYs[0] + 0.75, w: shortW - 0.08 }
+        ];
+        deSpecs.forEach((s) => {
+          const cellHit = new THREE.Mesh(
+            new THREE.BoxGeometry(s.w, 1.44, layout.d + 0.25),
+            new THREE.MeshBasicMaterial({ visible: false })
+          );
+          cellHit.position.set(s.x, s.y, 0);
+          cellHit.userData = { code: layout.id, cellNum: s.num, zone: layout.zone };
+          bayGroup.add(cellHit);
+          interactiveMeshes.push(cellHit);
+
+          if (selectedCode === layout.id && selectedCellNum === s.num) {
+            const hl = new THREE.Mesh(
+              new THREE.BoxGeometry(s.w, 1.42, layout.d + 0.18),
+              new THREE.MeshBasicMaterial({ color: 0xffd166, wireframe: true })
+            );
+            hl.position.set(s.x, s.y, 0);
+            bayGroup.add(hl);
+          }
+        });
+      } else {
+        const hitBox = new THREE.Mesh(
+          new THREE.BoxGeometry(layout.w + 0.6, height + 1.0, layout.d + 0.6),
+          new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hitBox.position.y = (height + 1.0) / 2;
+        hitBox.userData = { code: layout.id, cellNum: 0, zone: layout.zone };
+        bayGroup.add(hitBox);
+        interactiveMeshes.push(hitBox);
+      }
 
       dynamicGroup.add(bayGroup);
       bayObjects.set(layout.id, { group: bayGroup, halo, layout, stat });
@@ -1586,8 +1649,17 @@
       .replace(/"/g, "&quot;");
   }
 
-  function updateInspector(code) {
+  function refreshAfterAssignment() {
+    saveRackAssignments();
+    computeBayStats(latestData);
+    rebuildDynamicScene();
+    updateTelemetryBar();
+    if (selectedCode) updateInspector(selectedCode, selectedCellNum);
+  }
+
+  function updateInspector(code, cellNum = 0) {
     selectedCode = code || "";
+    selectedCellNum = Number(cellNum) || 0;
     if (!inspectorEl) return;
     if (!selectedCode || !bayStats.has(selectedCode)) {
       inspectorEl.hidden = true;
@@ -1595,14 +1667,152 @@
     }
     const stat = bayStats.get(selectedCode);
     const zoneCfg = ZONE_META[stat.zone];
-    inspectorZoneEl.textContent = `${stat.slotLabel} · NHÓM ${(stat.codes || []).join(", ")}`;
-    inspectorZoneEl.style.color = zoneCfg.hex;
-    inspectorTitleEl.textContent = stat.name;
+    const hasCells = ["A", "B", "C", "D", "E"].includes(stat.id);
+    const activeCellCode = (hasCells && selectedCellNum > 0) ? `${stat.id}${selectedCellNum}` : "";
+
+    inspectorZoneEl.textContent = activeCellCode
+      ? `PHÂN BỔ TRỰC TIẾP · Ô ${activeCellCode} (${stat.slotLabel})`
+      : `${stat.slotLabel} · NHÓM ${(stat.codes || []).join(", ")}`;
+    inspectorZoneEl.style.color = activeCellCode ? "#ffd166" : zoneCfg.hex;
+    inspectorTitleEl.textContent = activeCellCode ? `Ô ${activeCellCode} · ${stat.name}` : stat.name;
 
     const unitBadges = [...stat.units.entries()]
       .map(([u, q]) => `<span class="hud-chip"><strong>${numFmt.format(q)}</strong> ${u}</span>`)
-      .join("") || `<span class="hud-chip">Không có tồn</span>`;
+      .join("") || `<span class="hud-chip">Trống</span>`;
 
+    // Sơ đồ ô bấm được trực tiếp (A1..A9, B1..B9, C1..C9 hoặc D1..D4, E1..E4)
+    let cellGridHtml = "";
+    if (stat.cellUsage && ["A", "B", "C"].includes(stat.id)) {
+      cellGridHtml = `<div class="hud-section-label">BẤM CHỌN Ô ĐỂ PHÂN BỔ (${stat.id}1–${stat.id}9 · 120 HỘP/Ô)</div>
+         <div class="hud-cell-grid">${[1, 4, 7, 2, 5, 8, 3, 6, 9].map((num) => {
+           const used = stat.cellUsage[num - 1] || 0;
+           const pct = Math.round((used / 120) * 100);
+           const active = selectedCellNum === num ? " is-selected" : "";
+           return `<button type="button" class="hud-cell-box${used > 0 ? " is-used" : ""}${active}" data-pick-cell="${num}"><b>${stat.id}${num}</b><span>${used}/120 (${pct}%)</span></button>`;
+         }).join("")}</div>`;
+    } else if (stat.cellUsage && ["D", "E"].includes(stat.id)) {
+      const caps = stat.cellCaps || [150, 150, 60, 60];
+      cellGridHtml = `<div class="hud-section-label">BẤM CHỌN Ô ĐỂ PHÂN BỔ (${stat.id}1–${stat.id}2 DÀI 2,5× ${stat.id}3–${stat.id}4)</div>
+         <div class="hud-cell-grid hud-cell-grid-de">${[1, 3, 2, 4].map((num) => {
+           const used = stat.cellUsage[num - 1] || 0;
+           const cap = caps[num - 1] || 150;
+           const pct = Math.round((used / cap) * 100);
+           const active = selectedCellNum === num ? " is-selected" : "";
+           return `<button type="button" class="hud-cell-box${used > 0 ? " is-used" : ""}${active}" data-pick-cell="${num}"><b>${stat.id}${num}</b><span>${used}/${cap} (${pct}%)</span></button>`;
+         }).join("")}</div>`;
+    }
+
+    // Nếu đang chọn 1 ô cụ thể (A1..E4): hiện giao diện xếp / rút hàng trực tiếp vào đúng ô đó!
+    if (activeCellCode) {
+      const cellIdx = selectedCellNum - 1;
+      const cellCap = ["D", "E"].includes(stat.id) ? ((stat.cellCaps || [150, 150, 60, 60])[cellIdx] || 150) : 120;
+      const cellUsed = (stat.cellUsage && stat.cellUsage[cellIdx]) || 0;
+      const inThisCell = assignableStockList.filter((it) => it.assignTarget === activeCellCode);
+
+      const qNorm = cellSearchQuery.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+      const candidates = assignableStockList
+        .filter((it) => it.assignTarget !== activeCellCode)
+        .filter((it) => {
+          if (!qNorm) return true;
+          const bName = (VLH_BRANDS[it.brand] || VLH_BRANDS.OTHER).name;
+          return `${it.material} ${it.description} ${it.brand} ${bName} ${it.assignTarget}`
+            .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(qNorm);
+        })
+        // Ưu tiên hàng đang ở Pallet chờ lên đầu danh sách!
+        .sort((a, b) => Number(b.assignTarget === "PALLET") - Number(a.assignTarget === "PALLET") || b.qtyKg - a.qtyKg);
+
+      const inCellHtml = inThisCell.length
+        ? inThisCell.map((it) => {
+            const b = VLH_BRANDS[it.brand] || VLH_BRANDS.OTHER;
+            const kgPer = kgPerBoxForCode(it.code);
+            const boxes = Math.max(1, Math.round(it.boxes || it.qtyKg / kgPer));
+            return `
+              <div class="hud-assign-item is-placed" style="border-left:3px solid ${b.accent}">
+                <div>
+                  <strong>${escapeHtml(it.material)} · ${b.name} (${b.code})</strong>
+                  <small>${escapeHtml(it.description || "—")} · ${numFmt.format(it.qtyKg)} kg (${boxes} hộp)</small>
+                </div>
+                <button type="button" class="hud-act-btn is-remove" data-unassign-key="${escapeHtml(it.key)}" title="Đưa ra Pallet chờ">✕ Pallet</button>
+              </div>`;
+          }).join("")
+        : `<p class="hud-empty">Chưa có mã nào được gán đích danh vào Ô ${activeCellCode}. Chọn mã bên dưới để xếp vào ô này.</p>`;
+
+      const candHtml = candidates.slice(0, 20).map((it) => {
+        const b = VLH_BRANDS[it.brand] || VLH_BRANDS.OTHER;
+        const kgPer = kgPerBoxForCode(it.code);
+        const boxes = Math.max(1, Math.round(it.boxes || it.qtyKg / kgPer));
+        const curLoc = it.assignTarget === "PALLET" ? "Pallet chờ" : (it.assignTarget.length === 1 ? `Kệ ${it.assignTarget}` : `Ô ${it.assignTarget}`);
+        return `
+          <div class="hud-assign-item" style="border-left:3px solid ${b.accent}">
+            <div>
+              <strong>${escapeHtml(it.material)} · ${b.name} (${b.code})</strong>
+              <small>${escapeHtml(it.description || "—")} · ${boxes} hộp (${kgPer}kg) · Đang ở: ${curLoc}</small>
+            </div>
+            <button type="button" class="hud-act-btn is-add" data-assign-key="${escapeHtml(it.key)}">+ Vào ${activeCellCode}</button>
+          </div>`;
+      }).join("") || `<p class="hud-empty">Không tìm thấy mã hàng phù hợp.</p>`;
+
+      inspectorBodyEl.innerHTML = `
+        <div class="hud-chips">
+          <span class="hud-chip" style="border-color:#ffd166">Ô <strong>${activeCellCode}</strong>: <strong>${cellUsed}</strong> / ${cellCap} hộp (${Math.round((cellUsed / cellCap) * 100)}%)</span>
+        </div>
+        ${cellGridHtml}
+        <div class="hud-section-label">ĐANG XẾP TRONG Ô ${activeCellCode} (${inThisCell.length} mã)</div>
+        <div class="hud-item-list">${inCellHtml}</div>
+        <div class="hud-section-label">THÊM HÀNG VÀO Ô ${activeCellCode}</div>
+        <div class="hud-cell-search">
+          <input type="search" id="hudCellSearchInput" value="${escapeHtml(cellSearchQuery)}" placeholder="Tìm mã, tên, hãng HYD/KUT/KIT..." />
+        </div>
+        <div class="hud-item-list">${candHtml}</div>
+        <div class="hud-footer-actions">
+          <button type="button" id="hudBtnAllPallet" class="hud3d-mini-btn">📦 Ra Pallet hết</button>
+          <button type="button" id="hudBtnResetAssign" class="hud3d-mini-btn">↺ Mặc định</button>
+        </div>
+      `;
+
+      // Bind cell picker, add, remove, search
+      inspectorBodyEl.querySelectorAll("[data-pick-cell]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedCellNum = Number(btn.dataset.pickCell);
+          rebuildDynamicScene();
+          updateInspector(stat.id, selectedCellNum);
+        });
+      });
+      inspectorBodyEl.querySelectorAll("[data-assign-key]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          rackAssignments[btn.dataset.assignKey] = activeCellCode;
+          refreshAfterAssignment();
+        });
+      });
+      inspectorBodyEl.querySelectorAll("[data-unassign-key]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          rackAssignments[btn.dataset.unassignKey] = "PALLET";
+          refreshAfterAssignment();
+        });
+      });
+      const searchEl = document.getElementById("hudCellSearchInput");
+      if (searchEl) {
+        searchEl.addEventListener("input", () => {
+          cellSearchQuery = searchEl.value;
+          const pos = searchEl.selectionStart;
+          updateInspector(stat.id, selectedCellNum);
+          const nextInput = document.getElementById("hudCellSearchInput");
+          if (nextInput) { nextInput.focus(); nextInput.setSelectionRange(pos, pos); }
+        });
+      }
+      document.getElementById("hudBtnAllPallet")?.addEventListener("click", () => {
+        assignableStockList.forEach((it) => { rackAssignments[it.key] = "PALLET"; });
+        refreshAfterAssignment();
+      });
+      document.getElementById("hudBtnResetAssign")?.addEventListener("click", () => {
+        rackAssignments = {};
+        refreshAfterAssignment();
+      });
+      inspectorEl.hidden = false;
+      return;
+    }
+
+    // Chế độ xem tổng quan kệ (KHO KHÍ, PALLET, hoặc chưa chọn ô)
     const topRows = stat.items.slice(0, 8).map((item) => `
       <div class="hud-item-row">
         <div>
@@ -1611,7 +1821,7 @@
         </div>
         <span>${numFmt.format(item.qty)} ${escapeHtml(item.unit)}</span>
       </div>
-    `).join("") || `<p class="hud-empty">Không có vật tư nào khớp bộ lọc hiện tại.</p>`;
+    `).join("") || `<p class="hud-empty">Không có vật tư nào ở khu vực này.</p>`;
 
     const brandSection = (stat.zone === "VLH" && stat.brands && stat.brands.size > 0)
       ? `<div class="hud-section-label">TỒN THEO HÃNG (MÃ LÔ)</div>
@@ -1623,11 +1833,9 @@
            }).join("")}</div>`
       : "";
 
-    const capacityLabel = ["D", "E"].includes(stat.id)
-      ? "SỨC CHỨA KỆ (2 TẦNG · 4 Ô · TỶ LỆ 2,5 : 1)"
-      : (stat.id === "PALLET"
-        ? "KHU PALLET CHỜ XẾP (6 PALLET · 60 HỘP/PALLET)"
-        : "SỨC CHỨA KỆ (3 TẦNG · 9 Ô · 120 HỘP/Ô)");
+    const capacityLabel = stat.id === "PALLET"
+      ? "KHU PALLET CHỜ XẾP (6 PALLET · 60 HỘP/PALLET)"
+      : "SỨC CHỨA KHU VỰC";
     const capacitySection = stat.maxBoxes
       ? `<div class="hud-section-label">${capacityLabel}</div>
          <div class="hud-chips">
@@ -1635,25 +1843,6 @@
            <span class="hud-chip">Đầy <strong>${Math.round(((stat.boxCount || 0) / stat.maxBoxes) * 100)}%</strong></span>
          </div>`
       : "";
-
-    let cellGridHtml = "";
-    if (stat.cellUsage && ["A", "B", "C"].includes(stat.id)) {
-      cellGridHtml = `<div class="hud-section-label">SƠ ĐỒ 9 Ô (${stat.id}1–${stat.id}9 · TỐI ĐA 120 HỘP/Ô)</div>
-         <div class="hud-cell-grid">${[1, 4, 7, 2, 5, 8, 3, 6, 9].map((num) => {
-           const used = stat.cellUsage[num - 1] || 0;
-           const pct = Math.round((used / 120) * 100);
-           return `<div class="hud-cell-box${used > 0 ? " is-used" : ""}"><b>${stat.id}${num}</b><span>${used}/120 (${pct}%)</span></div>`;
-         }).join("")}</div>`;
-    } else if (stat.cellUsage && ["D", "E"].includes(stat.id)) {
-      const caps = stat.cellCaps || [150, 150, 60, 60];
-      cellGridHtml = `<div class="hud-section-label">SƠ ĐỒ 4 Ô (${stat.id}1–${stat.id}2 DÀI 2,5× ${stat.id}3–${stat.id}4)</div>
-         <div class="hud-cell-grid hud-cell-grid-de">${[1, 3, 2, 4].map((num) => {
-           const used = stat.cellUsage[num - 1] || 0;
-           const cap = caps[num - 1] || 150;
-           const pct = Math.round((used / cap) * 100);
-           return `<div class="hud-cell-box${used > 0 ? " is-used" : ""}"><b>${stat.id}${num}</b><span>${used}/${cap} (${pct}%)</span></div>`;
-         }).join("")}</div>`;
-    }
 
     inspectorBodyEl.innerHTML = `
       <div class="hud-chips">${unitBadges}</div>
@@ -1664,6 +1853,13 @@
       <div class="hud-item-list">${topRows}</div>
       <a class="hud-jump-btn" href="#stock">Mở bảng chi tiết Tồn kho ↗</a>
     `;
+    inspectorBodyEl.querySelectorAll("[data-pick-cell]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedCellNum = Number(btn.dataset.pickCell);
+        rebuildDynamicScene();
+        updateInspector(stat.id, selectedCellNum);
+      });
+    });
     inspectorEl.hidden = false;
   }
 
@@ -1742,13 +1938,15 @@
           raycaster.setFromCamera(pointer, camera);
           const hits = raycaster.intersectObjects(interactiveMeshes, false);
           if (hits.length) {
-            const code = hits[0].object.userData.code;
+            const { code, cellNum } = hits[0].object.userData;
             const obj = bayObjects.get(code);
             if (obj) {
-              updateInspector(code);
+              selectedCode = code;
+              selectedCellNum = cellNum || 0;
               rebuildDynamicScene();
+              updateInspector(code, selectedCellNum);
               const { x, z } = obj.layout;
-              flyTo([x + 8.5, 7.5, z + 9.5], [x, 2.0, z]);
+              flyTo([x + (code === "C" ? -8.5 : 8.5), 6.2, z + (code === "D" ? 8.5 : (code === "E" ? -8.5 : 7.5))], [x, 2.0, z]);
             }
           }
         }
@@ -1828,18 +2026,22 @@
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(interactiveMeshes, false);
       if (hits.length) {
-        const code = hits[0].object.userData.code;
+        const { code, cellNum } = hits[0].object.userData;
         hoveredCode = code;
+        hoveredCellNum = cellNum || 0;
         dom.style.cursor = "pointer";
         const stat = bayStats.get(code);
         if (stat && tooltipEl) {
-          tooltipEl.innerHTML = `<strong>${stat.code} · ${stat.name}</strong><span>${stat.slotLabel} · ${stat.skuCount} mã tồn</span>`;
+          const cellTitle = cellNum ? `Ô ${code}${cellNum} · ${stat.name}` : `${stat.code} · ${stat.name}`;
+          const cellHint = cellNum ? `Bấm để phân bổ hàng trực tiếp vào Ô ${code}${cellNum}` : `${stat.slotLabel} · ${stat.skuCount} mã tồn`;
+          tooltipEl.innerHTML = `<strong>${cellTitle}</strong><span>${cellHint}</span>`;
           tooltipEl.style.left = `${e.clientX - rect.left + 14}px`;
           tooltipEl.style.top = `${e.clientY - rect.top - 12}px`;
           tooltipEl.hidden = false;
         }
       } else {
         hoveredCode = "";
+        hoveredCellNum = 0;
         dom.style.cursor = "grab";
         if (tooltipEl) tooltipEl.hidden = true;
       }
@@ -1867,38 +2069,15 @@
       });
     });
 
-    const assignBtn = document.getElementById("btn3dAssign");
-    const assignPanel = document.getElementById("hud3dAssignPanel");
-    if (assignBtn && assignPanel) {
-      assignBtn.addEventListener("click", () => {
-        const willShow = assignPanel.hidden;
-        assignPanel.hidden = !willShow;
-        assignBtn.classList.toggle("is-active", willShow);
-        if (willShow) renderAssignPanel();
-      });
-    }
-    document.getElementById("btn3dCloseAssign")?.addEventListener("click", () => {
-      if (assignPanel) assignPanel.hidden = true;
-      assignBtn?.classList.remove("is-active");
-    });
-    document.getElementById("hud3dAssignSearch")?.addEventListener("input", renderAssignPanel);
-    document.getElementById("btn3dAllPallet")?.addEventListener("click", () => {
-      assignableStockList.forEach((item) => { rackAssignments[item.key] = "PALLET"; });
-      saveRackAssignments();
-      computeBayStats(latestData);
+    document.getElementById("btn3dAssign")?.addEventListener("click", () => {
+      // Mở nhanh trình phân bổ trực tiếp bằng cách chọn Ô A1 và hướng góc nhìn vào kệ
+      autoTour = false;
+      syncTourButton();
+      selectedCode = "A";
+      selectedCellNum = 1;
       rebuildDynamicScene();
-      updateTelemetryBar();
-      if (selectedCode) updateInspector(selectedCode);
-      renderAssignPanel();
-    });
-    document.getElementById("btn3dResetAssign")?.addEventListener("click", () => {
-      rackAssignments = {};
-      saveRackAssignments();
-      computeBayStats(latestData);
-      rebuildDynamicScene();
-      updateTelemetryBar();
-      if (selectedCode) updateInspector(selectedCode);
-      renderAssignPanel();
+      updateInspector("A", 1);
+      flyTo(CAMERA_PRESETS.vlh.pos, CAMERA_PRESETS.vlh.target);
     });
 
     document.getElementById("btn3dAutoTour")?.addEventListener("click", () => {
@@ -1934,6 +2113,7 @@
     });
 
     document.getElementById("btn3dCloseInspector")?.addEventListener("click", () => {
+      selectedCellNum = 0;
       updateInspector("");
       rebuildDynamicScene();
     });
@@ -2039,8 +2219,7 @@
       if (initialized) {
         rebuildDynamicScene();
         updateTelemetryBar();
-        if (selectedCode) updateInspector(selectedCode);
-        renderAssignPanel();
+        if (selectedCode) updateInspector(selectedCode, selectedCellNum);
       }
     },
     setVisible(isVisible) {
