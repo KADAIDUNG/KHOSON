@@ -96,6 +96,82 @@
   let selectedCode = "";
   let hoveredCode = "";
 
+  const VLH_BRANDS = {
+    HYD: { code: "HYD", name: "Hyundai", bg: "#174a8c", stripe: "#56a8ff", text: "#ffffff", accent: "#6eb8ff" },
+    KUT: { code: "KUT", name: "Kuang Tai", bg: "#b86b11", stripe: "#ffd166", text: "#ffffff", accent: "#ffd166" },
+    KIT: { code: "KIT", name: "Kim Tuyền", bg: "#1e7348", stripe: "#7ee8b0", text: "#ffffff", accent: "#7ee8b0" },
+    OTHER: { code: "VLH", name: "Khác", bg: "#4e6353", stripe: "#acc595", text: "#f4f7f2", accent: "#acc595" }
+  };
+  const brandMatCache = new Map();
+
+  function detectVlhBrand(batch) {
+    const b = String(batch || "").toUpperCase();
+    if (b.includes("HYD")) return "HYD";
+    if (b.includes("KUT")) return "KUT";
+    if (b.includes("KIT")) return "KIT";
+    return "OTHER";
+  }
+
+  function getBrandBoxMaterial(brandKey, typeLabel) {
+    const cacheKey = `${brandKey}||${typeLabel}`;
+    if (brandMatCache.has(cacheKey)) return brandMatCache.get(cacheKey);
+    const brand = VLH_BRANDS[brandKey] || VLH_BRANDS.OTHER;
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext("2d");
+
+    // Cardboard / industrial carton base
+    ctx.fillStyle = brand.bg;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle carton border & packing tape
+    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    ctx.fillRect(0, 0, 512, 46);
+    ctx.fillStyle = brand.stripe;
+    ctx.fillRect(0, 46, 512, 18);
+    ctx.fillRect(0, 456, 512, 16);
+
+    // White shipping label box
+    ctx.fillStyle = "rgba(255,255,255,0.93)";
+    roundRect(ctx, 34, 96, 444, 210, 14);
+    ctx.fill();
+
+    // Brand name
+    ctx.fillStyle = brand.bg;
+    ctx.font = "800 58px 'Be Vietnam Pro', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(brand.name.toUpperCase(), 256, 178);
+
+    // Sub-badge (HYD / KUT / KIT + product type)
+    ctx.fillStyle = "#2b3834";
+    ctx.font = "700 32px 'Be Vietnam Pro', sans-serif";
+    ctx.fillText(`${brand.code} · ${typeLabel}`, 256, 240);
+
+    // Barcode lines at bottom of label
+    ctx.fillStyle = "#1c2623";
+    for (let x = 76; x < 436; x += 12) {
+      ctx.fillRect(x, 262, (x % 24 === 0) ? 5 : 2, 26);
+    }
+
+    // Handling icons strip
+    ctx.fillStyle = brand.text;
+    ctx.globalAlpha = 0.8;
+    ctx.font = "700 24px 'Be Vietnam Pro', sans-serif";
+    ctx.fillText("WELDING MATERIAL · KEEP DRY", 256, 392);
+    ctx.globalAlpha = 1;
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.encoding = THREE.sRGBEncoding;
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.52,
+      metalness: 0.12
+    });
+    brandMatCache.set(cacheKey, mat);
+    return mat;
+  }
+
   // Danh sách file .glb xuất từ Hyper3D Rodin (đặt trong thư mục models/)
   // Có file nào web tự nạp model 3D thật, chưa có file thì tự dùng khối dự phòng
   const MODEL_FILES = {
@@ -767,23 +843,37 @@
         }
       }
     } else {
-      // VLH crates/spools along vertical racks (long along Z)
+      // VLH branded cartons (HYD = Hyundai, KUT = Kuang Tai, KIT = Kim Tuyền) along vertical racks
       const isSpool = layout.code === "11012";
-      const itemGeo = isSpool
-        ? new THREE.CylinderGeometry(0.42, 0.42, 0.85, seg)
-        : new THREE.BoxGeometry(1.15, 0.95, 1.15);
+      const typeLabel = layout.code === "11012" ? "DÂY HÀN" : (layout.code === "11013" ? "THUỐC HÀN" : (layout.code === "11010" ? "QUE HÀN" : "VẬT TƯ"));
+      const itemGeo = new THREE.BoxGeometry(1.18, 0.98, 1.18);
       const slotsPerTier = layout.d > 8 ? 6 : 4;
+
+      // Build brand slot assignment proportional to live stock per brand
+      const brandSlots = [];
+      if (layout.zone === "VLH" && stat.brands && stat.brands.size > 0) {
+        const sortedBrands = [...stat.brands.entries()].sort((a, b) => b[1] - a[1]);
+        const brandTotal = sortedBrands.reduce((s, [, q]) => s + q, 0) || 1;
+        for (const [bKey, q] of sortedBrands) {
+          const count = Math.max(1, Math.round((q / brandTotal) * fillCount));
+          for (let k = 0; k < count && brandSlots.length < fillCount; k++) brandSlots.push(bKey);
+        }
+        while (brandSlots.length < fillCount) brandSlots.push(sortedBrands[0][0]);
+      }
+
       for (let i = 0; i < fillCount; i++) {
         const tier = Math.floor(i / slotsPerTier);
         const slot = i % slotsPerTier;
         const span = layout.d - 1.5;
         const cz = -span / 2 + (slotsPerTier > 1 ? (slot / (slotsPerTier - 1)) * span : 0);
         const custom = !isXray ? cloneModel(isSpool ? "weldingSpool" : "weldingCrate") : null;
-        if (custom) {
+        if (custom && layout.zone !== "VLH") {
           custom.position.set(0, 0.3 + tier * 1.6, cz);
           bayGroup.add(custom);
         } else {
-          const mesh = new THREE.Mesh(itemGeo, cargoMat);
+          const bKey = brandSlots[i];
+          const mat = (!isXray && bKey) ? getBrandBoxMaterial(bKey, typeLabel) : cargoMat;
+          const mesh = new THREE.Mesh(itemGeo, mat);
           mesh.position.set(0, 0.78 + tier * 1.6, cz);
           mesh.castShadow = !isXray && !isMobile;
           bayGroup.add(mesh);
@@ -899,6 +989,7 @@
         totalQty: 0,
         skuCount: 0,
         units: new Map(),
+        brands: new Map(),
         itemsMap: new Map(),
         items: []
       });
@@ -915,6 +1006,10 @@
 
       stat.totalQty += Math.abs(row.qty);
       stat.units.set(displayUnit, (stat.units.get(displayUnit) || 0) + displayQty);
+      if (stat.zone === "VLH" && Math.abs(displayQty) > 0) {
+        const bKey = detectVlhBrand(row.batch);
+        stat.brands.set(bKey, (stat.brands.get(bKey) || 0) + displayQty);
+      }
 
       const matKey = `${row.material || "—"}||${displayUnit}`;
       const existing = stat.itemsMap.get(matKey) || {
@@ -979,8 +1074,19 @@
       </div>
     `).join("") || `<p class="hud-empty">Không có vật tư nào khớp bộ lọc hiện tại.</p>`;
 
+    const brandSection = (stat.zone === "VLH" && stat.brands && stat.brands.size > 0)
+      ? `<div class="hud-section-label">TỒN THEO HÃNG (MÃ LÔ)</div>
+         <div class="hud-chips">${[...stat.brands.entries()]
+           .sort((a, b) => b[1] - a[1])
+           .map(([k, q]) => {
+             const b = VLH_BRANDS[k] || VLH_BRANDS.OTHER;
+             return `<span class="hud-chip" style="border-left:3px solid ${b.accent}"><strong>${b.name} (${b.code})</strong>: ${numFmt.format(q)} kg</span>`;
+           }).join("")}</div>`
+      : "";
+
     inspectorBodyEl.innerHTML = `
       <div class="hud-chips">${unitBadges}</div>
+      ${brandSection}
       <div class="hud-section-label">TOP VẬT TƯ TỒN KHO (${stat.skuCount} mã)</div>
       <div class="hud-item-list">${topRows}</div>
       <a class="hud-jump-btn" href="#stock">Mở bảng chi tiết Tồn kho ↗</a>
