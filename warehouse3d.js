@@ -41,16 +41,17 @@
   };
 
   // Bố cục đúng theo bản vẽ mặt bằng tầng trệt với mã kệ A, B, C, D, E:
-  // - 2 kệ trong sát vách sau: KỆ A (bên phải / trên) & KỆ B (bên trái / dưới)
-  // - Đối diện giữa nhà: KỆ C
-  // - 2 kệ ngang hai bên: KỆ D (bên phải / phía Cửa Phải) & KỆ E (bên trái / phía Cửa Trái)
+  // Kho trong nhà CHỈ để Dây hàn (11012) và Thuốc hàn (11013) — không để Sơn hay hóa chất
+  // - 2 kệ trong sát vách sau: KỆ A (phải) & KỆ B (trái) — 3 tầng 9 ô (120 hộp/ô)
+  // - Đối diện giữa nhà: KỆ C — 3 tầng 9 ô (120 hộp/ô)
+  // - 2 kệ ngang hai bên: KỆ D (bên phải) & KỆ E (bên trái)
   // - Bên hông tường (Z > +15.2): Kho Khí & Nhiên liệu
   const BAY_LAYOUT = [
-    { id: "A", codes: ["11013", "11012"], zone: "VLH", x: -10.2, z: -5.2, w: 2.8, d: 9.8, rackType: "vlh", slotLabel: "KỆ A · Sát vách sau (phải)", displayName: "Thuốc hàn & Dây hàn" },
-    { id: "B", codes: ["11010"], zone: "VLH", x: -10.2, z: 5.2, w: 2.8, d: 9.8, rackType: "vlh", slotLabel: "KỆ B · Sát vách sau (trái)", displayName: "Que hàn" },
-    { id: "C", codes: ["11020"], zone: "Sơn", x: 0.2, z: 0.0, w: 2.8, d: 10.6, rackType: "vlh_center", slotLabel: "KỆ C · Đối diện giữa nhà", displayName: "Hóa chất làm sạch" },
-    { id: "D", codes: ["11000"], zone: "Sơn", x: -3.6, z: -13.4, w: 8.6, d: 2.4, rackType: "son", slotLabel: "KỆ D · Kệ ngang bên phải", displayName: "Sơn" },
-    { id: "E", codes: ["11001"], zone: "Sơn", x: -3.6, z: 13.4, w: 8.6, d: 2.4, rackType: "son", slotLabel: "KỆ E · Kệ ngang bên trái", displayName: "Dung môi, hóa chất" },
+    { id: "A", codes: ["11012"], brandFilter: "HYD", zone: "VLH", x: -10.2, z: -5.2, w: 2.8, d: 9.8, rackType: "vlh9", slotLabel: "KỆ A · Sát vách sau (phải)", displayName: "Dây hàn · Hyundai (HYD)" },
+    { id: "B", codes: ["11012"], brandFilter: "KUT", zone: "VLH", x: -10.2, z: 5.2, w: 2.8, d: 9.8, rackType: "vlh9", slotLabel: "KỆ B · Sát vách sau (trái)", displayName: "Dây hàn · Kuang Tai (KUT)" },
+    { id: "C", codes: ["11013"], brandFilter: "MAIN", zone: "VLH", x: 0.2, z: 0.0, w: 2.8, d: 10.6, rackType: "vlh9", slotLabel: "KỆ C · Đối diện giữa nhà", displayName: "Thuốc hàn" },
+    { id: "D", codes: ["11012"], brandFilter: "OTHER", zone: "VLH", x: -3.6, z: -13.4, w: 8.6, d: 2.4, rackType: "vlh_horiz", slotLabel: "KỆ D · Kệ ngang bên phải", displayName: "Dây hàn · Kim Tuyền & khác" },
+    { id: "E", codes: ["11013"], brandFilter: "EXTRA", zone: "VLH", x: -3.6, z: 13.4, w: 8.6, d: 2.4, rackType: "vlh_horiz", slotLabel: "KỆ E · Kệ ngang bên trái", displayName: "Thuốc hàn · Khu E" },
     { id: "KHI", codes: ["11011"], zone: "Khí", x: -5.2, z: 20.2, w: 8.6, d: 5.2, rackType: "gas", slotLabel: "KHO KHÍ · Công nghiệp", displayName: "Khí công nghiệp" },
     { id: "NL", codes: ["23000"], zone: "Khí", x: 5.4, z: 20.2, w: 7.4, d: 5.2, rackType: "fuel", slotLabel: "KHO KHÍ · Nhiên liệu", displayName: "Nhiên liệu" }
   ];
@@ -827,24 +828,48 @@
           bayGroup.add(tank);
         }
       }
-    } else if (layout.rackType === "son") {
-      // Paint drums along horizontal rack (wide along X)
-      const drumGeo = new THREE.CylinderGeometry(0.36, 0.36, 1.05, seg);
-      const cols = 6;
-      for (let i = 0; i < fillCount; i++) {
-        const tier = Math.floor(i / cols);
-        const slot = i % cols;
-        const custom = !isXray ? cloneModel("paintDrum") : null;
-        if (custom) {
-          custom.position.set(-3.2 + slot * 1.28, 0.3 + tier * 1.6, 0);
-          bayGroup.add(custom);
-        } else {
-          const drum = new THREE.Mesh(drumGeo, cargoMat);
-          drum.position.set(-3.2 + slot * 1.28, 0.82 + tier * 1.6, 0);
-          drum.castShadow = !isXray && !isMobile;
-          bayGroup.add(drum);
-        }
+    } else if (layout.rackType === "vlh_horiz") {
+      // KỆ D & E: Kệ ngang đựng hộp Dây hàn / Thuốc hàn (không để thùng sơn)
+      const typeLabel = layout.codes.includes("11013") ? "THUỐC HÀN" : "DÂY HÀN";
+      const kgTotal = stat.units.get("kg") || 0;
+      const boxCount = kgTotal > 0 ? Math.min(180, Math.max(1, Math.round(kgTotal / 15))) : 0;
+      if (boxCount <= 0) return;
+
+      const COLS_X = 10;
+      const DEPTH_Z = 3;
+      const LAYERS_Y = 2;
+      const PER_TIER = COLS_X * DEPTH_Z * LAYERS_Y; // 60 hộp/tầng × 3 tầng = 180 hộp
+      const stepX = (layout.w - 0.4) / COLS_X;
+      const stepZ = (layout.d - 0.32) / DEPTH_Z;
+      const stepY = 1.15 / LAYERS_Y;
+      const boxGeo = new THREE.BoxGeometry(stepX * 0.9, stepY * 0.9, stepZ * 0.9);
+      const tierBaseYs = [0.26, 1.76, 3.26];
+
+      const sortedBrands = [...(stat.brands?.entries() || [])].sort((a, b) => b[1] - a[1]);
+      const brandKey = sortedBrands[0]?.[0] || "OTHER";
+      const mat = !isXray ? getBrandBoxMaterial(brandKey, typeLabel) : cargoMat;
+      const inst = new THREE.InstancedMesh(boxGeo, mat, boxCount);
+      const dummy = new THREE.Object3D();
+
+      for (let i = 0; i < boxCount; i++) {
+        const tier = Math.floor(i / PER_TIER);
+        const inTier = i % PER_TIER;
+        if (tier >= 3) break;
+        const ly = Math.floor(inTier / (COLS_X * DEPTH_Z));
+        const inLayer = inTier % (COLS_X * DEPTH_Z);
+        const iz = Math.floor(inLayer / COLS_X);
+        const ix = inLayer % COLS_X;
+        dummy.position.set(
+          -(layout.w - 0.4) / 2 + (ix + 0.5) * stepX,
+          tierBaseYs[tier] + (ly + 0.5) * stepY,
+          -(layout.d - 0.32) / 2 + (iz + 0.5) * stepZ
+        );
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
       }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.castShadow = !isXray && !isMobile;
+      bayGroup.add(inst);
     } else {
       // KỆ A, B, C: 3 tầng × 3 cột = 9 ô; mỗi ô chứa tối đa 120 hộp (6 ngang × 4 rộng × 5 cao)
       // Dùng THREE.InstancedMesh để vẽ hàng nghìn hộp mượt 60 FPS kể cả trên điện thoại
@@ -880,7 +905,7 @@
 
       const boxGeo = new THREE.BoxGeometry(stepX * 0.90, stepY * 0.92, stepZ * 0.90);
       const tierBaseYs = [0.26, 1.76, 3.26];
-      const typeLabel = layout.id === "A" ? "DÂY & THUỐC HÀN" : (layout.id === "B" ? "QUE HÀN" : "VẬT TƯ");
+      const typeLabel = layout.codes.includes("11013") ? "THUỐC HÀN" : "DÂY HÀN";
 
       // Phân bổ số hộp theo từng hãng (HYD, KUT, KIT)
       const brandBuckets = new Map();
@@ -1044,9 +1069,7 @@
 
   function computeBayStats(data) {
     bayStats.clear();
-    const codeToBayId = new Map();
     BAY_LAYOUT.forEach((b) => {
-      b.codes.forEach((c) => codeToBayId.set(c, b.id));
       bayStats.set(b.id, {
         id: b.id,
         code: b.id.length === 1 ? `KỆ ${b.id}` : b.id,
@@ -1066,7 +1089,20 @@
     const stockRows = (data.filtered || []).filter((x) => x.type === "Tồn kho");
     for (const row of stockRows) {
       const code = getGroupCode(row.group);
-      const bayId = codeToBayId.get(code);
+      const bKey = detectVlhBrand(row.batch);
+      let bayId = "";
+      // Kho trong nhà chỉ phân bổ Dây hàn (11012) & Thuốc hàn (11013); bên ngoài là Khí (11011, 23000)
+      if (code === "11012") {
+        if (bKey === "HYD") bayId = "A";
+        else if (bKey === "KUT") bayId = "B";
+        else bayId = "D";
+      } else if (code === "11013") {
+        bayId = (bKey === "KIT" || bKey === "OTHER") ? "E" : "C";
+      } else if (code === "11011") {
+        bayId = "KHI";
+      } else if (code === "23000") {
+        bayId = "NL";
+      }
       const stat = bayStats.get(bayId);
       if (!stat) continue;
       const unit = String(row.unit || "").trim() || "Không rõ";
