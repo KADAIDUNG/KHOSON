@@ -289,6 +289,7 @@ tbody tr.row-ended td:nth-child(2) { font-weight: 700; color: #c63631; }
 .hud3d-assign-info small { display: block; font-size: 10px; color: #8fa9b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .hud3d-assign-row select { width: 108px; flex-shrink: 0; min-height: 32px; padding: 4px 6px; border-radius: 8px; border: 1px solid rgba(140, 200, 125, 0.45); background: #14262c; color: #edf6f4; font-size: 11px; font-weight: 700; box-shadow: none; cursor: pointer; }
 .hud-cell-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.hud-cell-grid-de { grid-template-columns: 2.5fr 1fr; }
 .hud-cell-box { padding: 6px 5px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); text-align: center; }
 .hud-cell-box.is-used { background: rgba(140, 200, 125, 0.14); border-color: rgba(140, 200, 125, 0.42); }
 .hud-cell-box b { display: block; font-size: 11px; color: #ffd166; }
