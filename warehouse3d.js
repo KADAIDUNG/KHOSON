@@ -178,6 +178,9 @@
     paintDrum: { path: "models/paint-drum.glb", targetHeight: 1.08 },
     weldingCrate: { path: "models/welding-crate.glb", targetHeight: 0.96 },
     weldingSpool: { path: "models/welding-spool.glb", targetHeight: 0.88 },
+    weldingHyd: { path: "models/welding-hyd.glb", targetHeight: 0.98 },
+    weldingKut: { path: "models/welding-kut.glb", targetHeight: 0.98 },
+    weldingKit: { path: "models/welding-kit.glb", targetHeight: 0.98 },
     gasCylinder: { path: "models/gas-cylinder.glb", targetHeight: 1.72 },
     fuelTank: { path: "models/fuel-tank.glb", targetHeight: 1.85 }
   };
@@ -861,17 +864,22 @@
         while (brandSlots.length < fillCount) brandSlots.push(sortedBrands[0][0]);
       }
 
+      const brandModelKey = { HYD: "weldingHyd", KUT: "weldingKut", KIT: "weldingKit" };
       for (let i = 0; i < fillCount; i++) {
         const tier = Math.floor(i / slotsPerTier);
         const slot = i % slotsPerTier;
         const span = layout.d - 1.5;
         const cz = -span / 2 + (slotsPerTier > 1 ? (slot / (slotsPerTier - 1)) * span : 0);
-        const custom = !isXray ? cloneModel(isSpool ? "weldingSpool" : "weldingCrate") : null;
-        if (custom && layout.zone !== "VLH") {
-          custom.position.set(0, 0.3 + tier * 1.6, cz);
-          bayGroup.add(custom);
+        const bKey = brandSlots[i];
+        const customBrand = (!isXray && bKey && brandModelKey[bKey]) ? cloneModel(brandModelKey[bKey]) : null;
+        const customFallback = !isXray ? cloneModel(isSpool ? "weldingSpool" : "weldingCrate") : null;
+        if (customBrand) {
+          customBrand.position.set(0, 0.3 + tier * 1.6, cz);
+          bayGroup.add(customBrand);
+        } else if (customFallback && layout.zone !== "VLH") {
+          customFallback.position.set(0, 0.3 + tier * 1.6, cz);
+          bayGroup.add(customFallback);
         } else {
-          const bKey = brandSlots[i];
           const mat = (!isXray && bKey) ? getBrandBoxMaterial(bKey, typeLabel) : cargoMat;
           const mesh = new THREE.Mesh(itemGeo, mat);
           mesh.position.set(0, 0.78 + tier * 1.6, cz);
